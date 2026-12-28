@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.5"
+VERSION = "1.2.6"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -1316,7 +1316,7 @@ button,input,select,textarea{font-family:inherit}
 .sub{color:var(--sub);font-size:13px}
 #shell{display:grid;grid-template-columns:304px minmax(0,1fr);height:100vh}
 /* ---------- sidebar ---------- */
-#sidebar{background:var(--side);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;padding:16px 14px 12px;gap:12px}
+#sidebar{background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;padding:16px 14px 12px;gap:12px}
 .brand{display:flex;gap:11px;align-items:center}.brand .app-icon{width:40px;height:40px;border-radius:10px;flex:none}
 #sidebar h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
 #sidebar .tagline{color:var(--sub);font-size:12.5px;margin-top:2px}
@@ -1372,16 +1372,16 @@ input[type=checkbox]{accent-color:var(--pri);width:16px;height:16px;flex:none}
 .set-foot{max-width:1280px;margin:16px auto 0;display:flex;gap:8px;align-items:center}
 .grow{flex:1}
 /* ---------- reorder toolbar ---------- */
-#roBar{background:var(--glass);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;flex:none;z-index:20}
-#roBar .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}
+#roBar{border-bottom:1px solid var(--border);padding:7px 12px;display:flex;flex-wrap:nowrap;gap:6px 8px;align-items:center;flex:none;z-index:20;overflow:hidden}
+#roBar .grp{display:flex;gap:5px;align-items:center;flex-wrap:nowrap;min-width:0;flex:none}
 #roBar .sep{width:1px;align-self:stretch;background:var(--border)}
 #roBar label{font-size:13px;color:var(--sub);font-weight:500}
-#roBar input[type=number]{width:62px;padding:7px 9px;border:1px solid rgba(0,0,0,.14);border-radius:9px;font-size:14px;background:#fff}
-#roQuick{width:112px;padding:7px 11px;border:1px solid rgba(0,0,0,.14);border-radius:980px;font-size:14px;background:#fff}
-#roSearch{width:168px;padding:7px 12px;border:1px solid rgba(0,0,0,.14);border-radius:980px;font-size:14px;background:#fff}
+#roBar input[type=number]{width:52px;padding:7px 9px;border:1px solid rgba(0,0,0,.14);border-radius:9px;font-size:14px;background:#fff}
+#roQuick{width:96px;padding:7px 11px;border:1px solid rgba(0,0,0,.14);border-radius:980px;font-size:14px;background:#fff}
+#roSearch{width:132px;padding:7px 12px;border:1px solid rgba(0,0,0,.14);border-radius:980px;font-size:14px;background:#fff}
 #roCount{font-size:13px;color:var(--sub);font-weight:600;white-space:nowrap}
 #roDirty{color:var(--warn);font-weight:700;font-size:13px;white-space:nowrap}
-#roTitle{font-size:15px;font-weight:650;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#roTitle{font-size:14.5px;font-weight:650;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mode-seg{display:inline-flex;background:rgba(118,118,128,.16);border-radius:10px;padding:2px;gap:2px}
 .mode-seg button{border:0;background:transparent;padding:5px 12px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;color:var(--text);transition:all .15s}
 .mode-seg button.on{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.15);font-weight:600}
@@ -1394,8 +1394,8 @@ kbd{background:#f5f5f7;border:1px solid rgba(0,0,0,.14);border-bottom-width:2px;
 #roPages{margin:0 auto;position:relative}
 #roPages.mode-list{display:flex;flex-direction:column;align-items:center;gap:24px;max-width:980px}
 #roPages.mode-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--col,230px),100%),1fr));gap:18px;max-width:1500px;align-items:start}
-.pg{background:#fff;border-radius:12px;box-shadow:var(--page-shadow);outline:none;position:relative;content-visibility:auto;contain-intrinsic-size:auto 640px;transition:box-shadow .18s;cursor:grab;touch-action:none}
-.mode-list .pg{width:var(--zoomw,100%)}
+.pg{background:#fff;border-radius:12px;box-shadow:var(--page-shadow);outline:none;position:relative;content-visibility:auto;contain-intrinsic-size:auto 560px;transition:box-shadow .18s;cursor:grab;touch-action:none}
+.mode-list .pg{width:min(var(--zoomw,860px),100%)}
 .mode-grid .pg{width:100%;contain-intrinsic-size:auto 340px}
 /* One colour language: blue = selected / drop position, pale blue =
    search match, brief green flash = move/save succeeded. Nothing else. */
@@ -1404,8 +1404,8 @@ kbd{background:#f5f5f7;border:1px solid rgba(0,0,0,.14);border-bottom-width:2px;
 .pg.marquee-hit .pg-imgwrap::after{content:"";position:absolute;inset:0;background:rgba(0,113,227,.13);pointer-events:none;z-index:2}
 .pg.flash{animation:flash 1.1s ease}
 @keyframes flash{0%,55%{box-shadow:0 0 0 5px #30d158,var(--page-shadow)}100%{box-shadow:var(--page-shadow)}}
-.pg.drag-src{opacity:.25}
-.pg-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);background:rgba(251,251,253,.95);border-radius:12px 12px 0 0;user-select:none;-webkit-user-select:none}
+.pg.drag-src{display:none}
+.pg-head{display:flex;align-items:center;gap:7px;padding:5px 10px;border-bottom:1px solid var(--border);background:rgba(251,251,253,.95);border-radius:12px 12px 0 0;user-select:none;-webkit-user-select:none}
 .pg-num{background:var(--pri);color:#fff;font-weight:700;border-radius:980px;min-width:56px;text-align:center;padding:3px 10px;font-size:13px;white-space:nowrap;flex:none}
 .pg-name{font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pg-name .src{color:var(--sub);font-size:12px}
@@ -1422,11 +1422,11 @@ kbd{background:#f5f5f7;border:1px solid rgba(0,0,0,.14);border-bottom-width:2px;
 .pg-skel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:13.5px;background:#f5f5f7}
 .pg-err{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:var(--bad);font-size:14px;background:#fff5f5;padding:20px;text-align:center}
 /* placeholder + drag ghost: you see the image you hold AND where it lands */
-.pg-placeholder{border:2.5px dashed var(--pri);border-radius:12px;background:rgba(0,113,227,.07);display:flex;align-items:center;justify-content:center;min-height:120px}
-.mode-list .pg-placeholder{width:var(--zoomw,100%)}
+.pg-placeholder{border:2.5px dashed var(--pri);border-radius:12px;background:rgba(0,113,227,.08);display:flex;align-items:center;justify-content:center;min-height:64px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.6)}
+.mode-list .pg-placeholder{width:min(var(--zoomw,860px),100%)}
 .pg-placeholder .ph-label{background:var(--pri);color:#fff;font-weight:700;border-radius:980px;padding:6px 16px;font-size:14px;box-shadow:0 4px 16px rgba(0,113,227,.4);white-space:nowrap}
-#dragGhost{position:fixed;z-index:80;pointer-events:none;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 28px 64px rgba(0,0,0,.42),0 6px 18px rgba(0,0,0,.25);transform:rotate(1.6deg) scale(1.02);opacity:.94;will-change:left,top}
-#dragGhost img{width:100%;display:block;max-height:46vh;object-fit:cover;object-position:top}
+#dragGhost{position:fixed;left:0;top:0;z-index:80;pointer-events:none;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 28px 64px rgba(0,0,0,.42),0 6px 18px rgba(0,0,0,.25);transform:rotate(1.2deg);opacity:.86;will-change:transform}
+#dragGhost img{width:100%;display:block;max-height:300px;object-fit:cover;object-position:top}
 #dragGhost .g-head{display:flex;align-items:center;gap:8px;padding:7px 11px;background:rgba(251,251,253,.96);border-bottom:1px solid var(--border);font-size:12.5px}
 #dragGhost .g-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
 #dragGhost .g-count{background:var(--pri);color:#fff;font-weight:700;border-radius:980px;padding:2px 10px;font-size:12.5px;white-space:nowrap}
@@ -1438,11 +1438,11 @@ body.marqueeing *{cursor:crosshair!important}
 body.dragging-pages{user-select:none;-webkit-user-select:none;cursor:grabbing!important}
 body.dragging-pages *{cursor:grabbing!important}
 #toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
-.toast{background:rgba(29,29,31,.92);backdrop-filter:blur(12px);color:#fff;padding:11px 20px;border-radius:980px;font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.28);animation:tin .25s ease;max-width:88vw}
+.toast{background:rgba(29,29,31,.92);color:#fff;padding:11px 20px;border-radius:980px;font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.28);animation:tin .25s ease;max-width:88vw}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
 .toast.ok{background:rgba(36,138,61,.94)}.toast.warn{background:rgba(178,94,9,.94)}.toast.error{background:rgba(215,0,21,.94)}
 /* ---- update animation: non-modal glass banner + restart modal ---- */
-#updBanner{position:fixed;top:16px;left:50%;z-index:95;width:min(430px,92vw);display:flex;gap:13px;align-items:center;padding:13px 16px;border-radius:20px;background:var(--glass);backdrop-filter:saturate(180%) blur(22px);-webkit-backdrop-filter:saturate(180%) blur(22px);border:1px solid var(--border);box-shadow:0 16px 44px rgba(0,0,0,.20),0 3px 10px rgba(0,0,0,.10);opacity:0;pointer-events:none;transform:translate(-50%,-18px) scale(.97);transition:opacity .45s cubic-bezier(.2,1.4,.3,1),transform .45s cubic-bezier(.2,1.4,.3,1)}
+#updBanner{position:fixed;top:16px;left:50%;z-index:95;width:min(430px,92vw);display:flex;gap:13px;align-items:center;padding:13px 16px;border-radius:20px;background:var(--glass);border:1px solid var(--border);box-shadow:0 16px 44px rgba(0,0,0,.20),0 3px 10px rgba(0,0,0,.10);opacity:0;pointer-events:none;transform:translate(-50%,-18px) scale(.97);transition:opacity .45s cubic-bezier(.2,1.4,.3,1),transform .45s cubic-bezier(.2,1.4,.3,1)}
 #updBanner.show{opacity:1;transform:translate(-50%,0) scale(1)}
 .upd-ring{--p:0;flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--pri) calc(var(--p)*1%),rgba(120,120,128,.22) 0);transition:--p .3s ease;animation:updPulse 1.8s ease-in-out infinite}
 .upd-ring .upd-core{width:36px;height:36px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;box-shadow:inset 0 1px 2px rgba(255,255,255,.45)}
@@ -1458,7 +1458,7 @@ body.dragging-pages *{cursor:grabbing!important}
 .upd-fill{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#0a84ff,#64d2ff,#5e5ce6);background-size:200% 100%;animation:updShimmer 1.4s linear infinite;transition:width .35s cubic-bezier(.2,.9,.3,1)}
 @keyframes updShimmer{to{background-position:-200% 0}}
 .upd-pct{flex:none;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--pri);min-width:44px;text-align:right}
-#updModal{position:fixed;inset:0;z-index:96;display:grid;place-items:center;background:rgba(0,0,0,.32);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);opacity:0;pointer-events:none;transition:opacity .4s ease}
+#updModal{position:fixed;inset:0;z-index:96;display:grid;place-items:center;background:rgba(0,0,0,.32);opacity:0;pointer-events:none;transition:opacity .4s ease}
 #updModal.show{opacity:1;pointer-events:auto}
 .upd-card{width:min(340px,90vw);text-align:center;padding:30px 26px 26px;border-radius:26px;background:var(--glass);border:1px solid var(--border);box-shadow:0 28px 70px rgba(0,0,0,.32);transform:scale(.92) translateY(10px);transition:transform .5s cubic-bezier(.2,1.45,.3,1)}
 #updModal.show .upd-card{transform:scale(1) translateY(0)}
@@ -1468,6 +1468,7 @@ body.dragging-pages *{cursor:grabbing!important}
 .upd-card h3{margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em}
 .upd-card p{margin:6px 0 0;color:var(--sub);font-size:13.5px}
 @media (prefers-reduced-motion:reduce){.upd-ring,.upd-ring svg,.upd-fill{animation:none}#updBanner,.upd-card{transition:opacity .2s ease}}
+@media (max-width:1500px){#roBar label{display:none}#roSearch{width:104px}#roTitle{max-width:90px}}
 @media (max-width:1180px){
  #shell{grid-template-columns:262px minmax(0,1fr)}
  #roTitle{max-width:200px}
@@ -1533,7 +1534,7 @@ html,body{overflow-x:hidden}
  .pg-skel{background:linear-gradient(100deg,#2c2c2e 40%,#3a3a3c 50%,#2c2c2e 60%);background-size:200% 100%}
 }
 
-/* ---- modern SaaS glass polish (v1.2.5): glassmorphism + micro-motion.
+/* ---- modern SaaS glass polish (v1.2.6): glassmorphism + micro-motion.
    Transform/opacity only; news page images themselves are untouched;
    readability first; reduced-motion respected at the end. ---- */
 :root{
@@ -1544,22 +1545,22 @@ html,body{overflow-x:hidden}
           radial-gradient(900px 620px at 55% 118%,rgba(10,132,255,.16),transparent 64%),
           radial-gradient(640px 420px at 8% -12%,rgba(94,92,230,.14),transparent 62%);
 }
-body{background:var(--aurora),var(--bg);background-attachment:fixed}
-#sidebar{background:linear-gradient(180deg,rgba(255,255,255,.58),rgba(246,246,248,.72));
- backdrop-filter:saturate(190%) blur(26px);-webkit-backdrop-filter:saturate(190%) blur(26px);
+body{background:var(--bg)}
+#sidebar{background:rgba(246,246,248,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ 
  border-right:1px solid var(--glass-border);box-shadow:var(--glass-hi),12px 0 34px rgba(0,0,0,.05)}
-#roBar{background:linear-gradient(180deg,rgba(255,255,255,.66),rgba(251,251,253,.55));
- backdrop-filter:saturate(190%) blur(26px);-webkit-backdrop-filter:saturate(190%) blur(26px);
+#roBar{background:rgba(251,251,253,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ 
  border-bottom:1px solid var(--glass-border);box-shadow:var(--glass-hi),0 10px 30px rgba(0,0,0,.05)}
-.card{background:var(--glass-card);backdrop-filter:saturate(170%) blur(20px);
- -webkit-backdrop-filter:saturate(170%) blur(20px);border:1px solid var(--glass-border);
+.card{background:var(--card);
+ border:1px solid var(--glass-border);
  box-shadow:var(--glass-hi),var(--shadow);transition:transform .28s cubic-bezier(.2,.9,.3,1),box-shadow .28s}
-.card:hover{transform:translateY(-2px);box-shadow:var(--glass-hi),0 14px 38px rgba(0,0,0,.11),0 3px 10px rgba(0,0,0,.06)}
-.pdf-item,.chip,.btn:not(.pri){background:var(--glass-soft);backdrop-filter:saturate(160%) blur(14px);
- -webkit-backdrop-filter:saturate(160%) blur(14px);border-color:var(--glass-border);box-shadow:var(--glass-hi)}
+
+.pdf-item,.chip,.btn:not(.pri){background:#fff;
+ border-color:var(--glass-border);box-shadow:var(--glass-hi)}
 .pdf-item{transition:transform .22s cubic-bezier(.2,.9,.3,1),background .18s,box-shadow .22s,border-color .18s;
- animation:riseIn .45s cubic-bezier(.2,.9,.3,1) both;animation-delay:calc(var(--i,0)*28ms)}
-.pdf-item:hover{transform:translateX(3px);background:rgba(255,255,255,.85)}
+}
+.pdf-item:hover{background:#f0f4fb}
 .pdf-item.on{background:linear-gradient(120deg,rgba(0,113,227,.18),rgba(100,210,255,.16))}
 .chip{transition:transform .18s cubic-bezier(.2,.9,.3,1),background .15s}
 .chip:hover{transform:translateY(-1px)}.chip:active{transform:scale(.95)}
@@ -1567,32 +1568,29 @@ body{background:var(--aurora),var(--bg);background-attachment:fixed}
 .btn:hover{transform:translateY(-1px)}.btn:active{transform:scale(.96)}
 .btn.pri{background:linear-gradient(120deg,#0071e3,#0a84ff 55%,#64d2ff);box-shadow:0 6px 18px rgba(0,113,227,.32),inset 0 1px 0 rgba(255,255,255,.35)}
 .btn.pri:hover{background:linear-gradient(120deg,#0077ed,#0a84ff 55%,#64d2ff);box-shadow:0 9px 24px rgba(0,113,227,.38),inset 0 1px 0 rgba(255,255,255,.35)}
-.seg,.mode-seg{background:rgba(118,118,128,.14);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+.seg,.mode-seg{background:rgba(118,118,128,.14);
  box-shadow:inset 0 1px 3px rgba(0,0,0,.06)}
 .seg button,.mode-seg button{transition:transform .2s cubic-bezier(.2,.9,.3,1),background .2s,box-shadow .2s}
 .seg button.on,.mode-seg button.on{background:rgba(255,255,255,.92);box-shadow:0 3px 10px rgba(0,0,0,.14),var(--glass-hi)}
 .pathrow input,#roBar input,#roBar select,.field input,textarea,select,.pg-send{
- background:rgba(255,255,255,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.brand .app-icon{box-shadow:0 6px 18px rgba(255,120,0,.30);transition:transform .3s cubic-bezier(.2,1.4,.3,1)}
+ background:rgba(255,255,255,.72);transition:transform .3s cubic-bezier(.2,1.4,.3,1)}
 .brand:hover .app-icon{transform:scale(1.06) rotate(-3deg)}
 @keyframes riseIn{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
-.pg{animation:riseIn .5s cubic-bezier(.2,.9,.3,1) both;animation-delay:calc(min(var(--i,0),14)*36ms);
- transition:box-shadow .22s}
+.pg{transition:box-shadow .15s}
 body:not(.dragging-pages):not(.marqueeing) .pg:hover{box-shadow:0 0 0 1px rgba(0,113,227,.18),0 16px 44px rgba(0,0,0,.20),0 4px 12px rgba(0,0,0,.10)}
 .pg.sel,.pg.multi,.pg.marquee-hit{transition:box-shadow .18s}
 .pg-head{background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(251,251,253,.78));
- backdrop-filter:saturate(170%) blur(16px);-webkit-backdrop-filter:saturate(170%) blur(16px)}
-.pg-num{background:linear-gradient(120deg,#0071e3,#64d2ff);box-shadow:0 3px 10px rgba(0,113,227,.35)}
+ box-shadow:0 3px 10px rgba(0,113,227,.35)}
 .pg-skel{background:linear-gradient(100deg,rgba(240,240,243,.9) 40%,rgba(255,255,255,.95) 50%,rgba(240,240,243,.9) 60%);
- background-size:200% 100%;animation:skel 1.6s ease-in-out infinite}
+}
 @keyframes skel{to{background-position:-200% 0}}
-.pg-placeholder{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
- animation:phPulse 1.1s ease-in-out infinite}
+.pg-placeholder{
+}
 @keyframes phPulse{0%,100%{background:rgba(0,113,227,.06)}50%{background:rgba(0,113,227,.13)}}
 #dragGhost{box-shadow:0 34px 74px rgba(0,0,0,.46),0 8px 22px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.35)}
-#marquee{backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+#marquee{
  background:linear-gradient(135deg,rgba(0,113,227,.16),rgba(100,210,255,.12))}
-.toast{backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px);
+.toast{
  border:1px solid rgba(255,255,255,.22);box-shadow:0 14px 38px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.25);
  animation:toastIn .42s cubic-bezier(.2,1.35,.3,1) both}
 @keyframes toastIn{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
@@ -1608,8 +1606,8 @@ body:not(.dragging-pages):not(.marqueeing) .pg:hover{box-shadow:0 0 0 1px rgba(0
            radial-gradient(820px 540px at -12% 108%,rgba(255,69,58,.12),transparent 62%),
            radial-gradient(900px 620px at 55% 118%,rgba(10,132,255,.18),transparent 64%),
            radial-gradient(640px 420px at 8% -12%,rgba(94,92,230,.18),transparent 62%)}
- #sidebar{background:linear-gradient(180deg,rgba(44,44,46,.66),rgba(36,36,38,.78))}
- #roBar{background:linear-gradient(180deg,rgba(44,44,46,.70),rgba(28,28,30,.60))}
+ #sidebar{background:rgba(36,36,38,.96)}
+ #roBar{background:rgba(28,28,30,.96)}
  .pdf-item:hover{background:rgba(72,72,74,.85)}
  .seg button.on,.mode-seg button.on{background:rgba(88,88,92,.95)}
  .pathrow input,#roBar input,#roBar select,.field input,textarea,select,.pg-send{background:rgba(58,58,60,.72)}
@@ -1624,7 +1622,7 @@ body:not(.dragging-pages):not(.marqueeing) .pg:hover{box-shadow:0 0 0 1px rgba(0
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.5</div></div></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.6</div></div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -1781,7 +1779,7 @@ function insertionIndex(rects, x, y, grid) {
    past the centre, so the placeholder can't flicker on a boundary. */
 function hitboxInsertionIndex(rects, x, y, grid, prev, margin) {
   if (!rects.length) return 0;
-  margin = margin == null ? 12 : margin;
+  margin = margin == null ? 6 : margin;
   let best = 0, bestD = Infinity;
   rects.forEach((r, k) => {
     const dx = Math.max(r.left - x, 0, x - (r.left + r.width));
@@ -2117,7 +2115,7 @@ function buildPages() {
       </div>
       <div class="pg-imgwrap">
         <div class="pg-skel">Loading page…</div>
-        <img class="pg-img" alt="${esc(it.file)}" draggable="false">
+        <img class="pg-img" alt="${esc(it.file)}" draggable="false" decoding="async">
         <div class="pg-hitbox" aria-hidden="true"></div>
       </div>`;
     pageEls.set(it.rel, pg);
@@ -2164,7 +2162,7 @@ function updateBar() {
 function applyMode() {
   const wrap = $("#roPages");
   wrap.className = "mode-" + S.mode;
-  wrap.style.setProperty("--zoomw", S.zoom + "%");
+  wrap.style.setProperty("--zoomw", (S.zoom === 50 ? 430 : S.zoom === 75 ? 630 : 860) + "px");
   wrap.style.setProperty("--col", (S.zoom === 50 ? 170 : S.zoom === 75 ? 230 : 300) + "px");
   $$("#roMode button").forEach(b => b.classList.toggle("on", b.dataset.m === S.mode));
   requestAnimationFrame(sizeAllHitboxes);  // zoom/mode changed image bounds
@@ -2194,13 +2192,14 @@ window.addEventListener("resize", () => {
 /* Hitbox rect in client coords from LAYOUT offsets (not transformed
    rects), so FLIP slide animations never pollute drag targeting. */
 function hitboxRect(pg) {
-  const hb = $(".pg-hitbox", pg);
-  const wr = $("#roPages").getBoundingClientRect();
-  const left = wr.left + pg.offsetLeft + (hb ? hb.offsetLeft : 0);
-  const top = wr.top + pg.offsetTop + (hb ? hb.offsetTop : 0);
-  const width = hb ? hb.offsetWidth : pg.offsetWidth;
-  const height = hb ? hb.offsetHeight : pg.offsetHeight;
-  return { left, top, width, height, right: left + width, bottom: top + height };
+  /* Exact displayed-image bounds. (Old offset math missed the page
+     header height, shifting every hitbox up ~55px — wrong slot.)
+     Drag targeting freezes these rects at drag start, so FLIP slide
+     transforms during the drag cannot pollute them. */
+  const hb = $(".pg-hitbox", pg) || pg;
+  const r = hb.getBoundingClientRect();
+  return { left: r.left, top: r.top, width: r.width, height: r.height,
+           right: r.right, bottom: r.bottom };
 }
 /* image loading: binary /img, eager first pages, IO on the visible card
    with the viewer as root, fallback timer, error + retry (never infinite) */
@@ -2365,6 +2364,7 @@ function startDrag(e, pg, it) {
   let lastX = e.clientX, lastY = e.clientY;
   let group = [], dragged = [], placeholder = null, ghost = null;
   let targetIdx = startIdx;  // insertion index among non-dragged pages
+  let frozen = null, moveRaf = 0;  // hitbox rects in CONTENT coords, frozen at drag start
   const wrap = $("#roPages"), scroller = $("#roScroll");
   const others = () => S.items.filter((_, i) => !group.includes(i))
                                .map(o => pageEls.get(o.rel)).filter(Boolean);
@@ -2379,9 +2379,9 @@ function startDrag(e, pg, it) {
         el.style.transition = "none";
         el.style.transform = `translate(${dx}px,${dy}px)`;
         requestAnimationFrame(() => {
-          el.style.transition = "transform .3s cubic-bezier(.2,.9,.25,1)";
+          el.style.transition = "transform .18s cubic-bezier(.2,.9,.25,1)";
           el.style.transform = "";
-          setTimeout(() => { el.style.transition = ""; }, 320);
+          setTimeout(() => { el.style.transition = ""; }, 200);
         });
       }
     });
@@ -2396,15 +2396,21 @@ function startDrag(e, pg, it) {
       "→ Page " + (targetIdx + 1) + (group.length > 1 ? "–" + (targetIdx + group.length) : "");
   }
   function updateTarget() {
-    const rects = others().map(hitboxRect);
-    const t = hitboxInsertionIndex(rects, lastX, lastY, S.mode === "grid", targetIdx);
+    if (!frozen) return;
+    /* Pointer in content coords vs frozen hitboxes: top half of page K
+       = insert before K, bottom half = after K, gaps snap nearest.
+       Placeholder/ghost/FLIP never affect targeting. */
+    const vr = scroller.getBoundingClientRect();
+    const cx = lastX - vr.left + scroller.scrollLeft;
+    const cy = lastY - vr.top + scroller.scrollTop;
+    const t = hitboxInsertionIndex(frozen, cx, cy, S.mode === "grid", targetIdx, 6);
     if (t !== targetIdx) { targetIdx = t; placePlaceholder(); }
   }
   function moveGhost() {
     if (!ghost) return;
-    const w = ghost.offsetWidth;
-    ghost.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, lastX - w / 2)) + "px";
-    ghost.style.top = Math.max(6, lastY - 54) + "px";
+    /* Small ghost offset down-right of the cursor: grab point and the
+       drop target underneath stay visible. Transform-only = 60fps. */
+    ghost.style.transform = `translate(${lastX + 16}px,${lastY + 16}px) rotate(1.2deg)`;
   }
   function autoScroll() {
     if (!active) return;
@@ -2423,9 +2429,14 @@ function startDrag(e, pg, it) {
     dragged = group.map(i => pageEls.get(S.items[i].rel));
     targetIdx = group[0];
     const rect = pg.getBoundingClientRect();
+    const vr0 = scroller.getBoundingClientRect();
+    frozen = others().map(el => { const r = hitboxRect(el); return {
+      left: r.left - vr0.left + scroller.scrollLeft,
+      top: r.top - vr0.top + scroller.scrollTop,
+      width: r.width, height: r.height }; });
     placeholder = document.createElement("div");
     placeholder.className = "pg-placeholder";
-    placeholder.style.height = rect.height + "px";
+    placeholder.style.height = (S.mode === "grid" ? 110 : 64) + "px";
     placeholder.innerHTML = '<span class="ph-label"></span>';
     flip(() => wrap.insertBefore(placeholder, dragged[0]));
     dragged.forEach(el => el.classList.add("drag-src"));
@@ -2433,7 +2444,7 @@ function startDrag(e, pg, it) {
     const first = S.items[group[0]];
     ghost = document.createElement("div");
     ghost.id = "dragGhost";
-    ghost.style.width = Math.max(220, Math.min(360, rect.width)) + "px";
+    ghost.style.width = Math.max(150, Math.min(240, rect.width * 0.6)) + "px";
     ghost.innerHTML =
       `<div class="g-head"><span class="pg-num">Page ${group[0] + 1}</span>
          <span class="g-name" title="${esc(first.file)}">${esc(first.file)}</span>
@@ -2453,7 +2464,7 @@ function startDrag(e, pg, it) {
     document.removeEventListener("pointerup", onUp);
     document.removeEventListener("pointercancel", onCancel);
     document.removeEventListener("keydown", onKey, true);
-    cancelAnimationFrame(raf);
+    cancelAnimationFrame(raf); cancelAnimationFrame(moveRaf);
     if (ghost) ghost.remove();
     if (placeholder) placeholder.remove();
     dragged.forEach(el => el.classList.remove("drag-src"));
@@ -2466,7 +2477,8 @@ function startDrag(e, pg, it) {
       if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 7) return;
       activate();
     }
-    moveGhost(); updateTarget();
+    if (!moveRaf) moveRaf = requestAnimationFrame(() => {
+      moveRaf = 0; if (active) { moveGhost(); updateTarget(); } });
   }
   function finish(commitIt) {
     const wasActive = active;
@@ -2760,8 +2772,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.5 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.5")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.6 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.6")}</p>
       <button class="btn small" id="cUpd">Check for updates</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
    </div>

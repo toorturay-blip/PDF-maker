@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.2.5
+# PDF Maker (standalone) — v1.2.6
 
 ## ⬇ Download the Windows app
 
@@ -79,7 +79,7 @@ Reopening the app always opens **today's** day folder by default (not the last o
 reorder and try to switch PDF/day or quit without saving, the app asks
 first — an unbuilt reorder is never silently kept or applied later.
 
-## Look & feel (v1.2.5)
+## Look & feel (v1.2.6)
 
 Modern SaaS-style glass UI: translucent blurred sidebar/toolbar/cards/
 toasts over a subtle flame-tinted aurora background, staggered card
