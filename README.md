@@ -1,10 +1,17 @@
-# PDF Maker (standalone) — v1.2.8
+# PDF Maker (standalone) — v1.2.9
 
 ## ⬇ Download the Windows app
 
 **[Download PDFMaker.exe](https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe)** — no installation, just double-click to run.
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
+
+## Fits every screen (v1.2.9)
+
+The top toolbar wraps into tidy rows on small windows instead of
+clipping controls, and the sidebar collapses to an icon rail under
+900px wide (☰ toggle opens it as an overlay). Works from small
+1024×600 windows to ultrawide monitors, no horizontal scrolling.
 
 ## Antivirus says "virus detected"? (false positive)
 

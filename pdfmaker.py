@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.8"
+VERSION = "1.2.9"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -1673,7 +1673,7 @@ input[type=checkbox]{accent-color:var(--pri);width:16px;height:16px;flex:none}
 .set-foot{max-width:1280px;margin:16px auto 0;display:flex;gap:8px;align-items:center}
 .grow{flex:1}
 /* ---------- reorder toolbar ---------- */
-#roBar{border-bottom:1px solid var(--border);padding:7px 12px;display:flex;flex-wrap:nowrap;gap:6px 8px;align-items:center;flex:none;z-index:20;overflow:hidden}
+#roBar{border-bottom:1px solid var(--border);padding:7px 12px;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;flex:none;z-index:20;overflow:visible}
 #roBar .grp{display:flex;gap:5px;align-items:center;flex-wrap:nowrap;min-width:0;flex:none}
 #roBar .sep{width:1px;align-self:stretch;background:var(--border)}
 #roBar label{font-size:13px;color:var(--sub);font-weight:500}
@@ -1888,10 +1888,109 @@ html,body{overflow-x:hidden}
 #lbPanel .btn{width:100%;margin-top:8px}
 #lbHint{color:#98989f;font-size:12.5px;line-height:1.45}
 @media (max-width:760px){#lbPanel{width:196px}}
+
+/* ---- v1.2.9: responsive fit for every screen / small window ----
+   Top toolbar wraps into tidy rows instead of clipping (was
+   flex-wrap:nowrap + overflow:hidden, so controls vanished on
+   small dashboards). Sidebar becomes an icon rail under 900px
+   with a toggle that opens it as an overlay. Solid v1.2.2 look. */
+html,body{height:100dvh}
+#shell{height:100dvh;width:100%;max-width:100vw;overflow:hidden}
+#sidebar{min-width:0;overflow:hidden}
+#sideToggle{margin-left:auto;flex:none;padding:5px 10px}
+.pathrow input{text-overflow:ellipsis}
+#main{min-width:0}
+#roBar{flex-wrap:wrap;overflow:visible;row-gap:6px;max-width:100%}
+#roBar .grp{flex-wrap:wrap;flex:0 1 auto;row-gap:5px}
+#roBar .grp:first-child{flex:1 1 170px;min-width:0}
+#roBar .grp:last-child{margin-left:auto;justify-content:flex-end}
+#roTitle{max-width:min(220px,38vw)}
+#roCount,#roDirty{white-space:normal}
+#roBar input[type=number]{width:clamp(44px,4.5vw,54px)}
+#roQuick{width:clamp(74px,7vw,96px)}
+#roSearch{width:clamp(88px,10vw,132px)}
+#roBar select{max-width:128px}
+#roKeys{overflow-x:auto;max-width:calc(100% - 24px);margin-left:12px;margin-right:12px}
+#roScroll{max-width:100%}
+.set-grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+@media (max-width:1500px){
+ #shell{grid-template-columns:272px minmax(0,1fr)}
+ #roBar label{display:none}
+ #roSearch{width:104px}
+}
+@media (max-width:1280px){
+ #shell{grid-template-columns:248px minmax(0,1fr)}
+ #roBar .sep{display:none}
+ #roBar{padding:7px 10px;gap:5px 7px}
+ #roBar .btn{padding:6px 11px;font-size:13px}
+ #roTitle{max-width:150px}
+}
+@media (max-width:1100px){
+ #shell{grid-template-columns:220px minmax(0,1fr)}
+ #sidebar{padding:13px 11px 10px;gap:10px}
+ #sidebar h1{font-size:18px}
+ .brand .app-icon{width:34px;height:34px}
+ #roQuick{display:none} /* duplicate of Send fields; frees the top card */
+ #roSearch{width:96px}
+ .mode-seg button{padding:5px 8px}
+ #roScroll{padding:16px 14px 42px}
+}
+@media (max-width:900px){
+ #shell{grid-template-columns:68px minmax(0,1fr)}
+ #roTitle{max-width:120px}
+ #roSearch{flex:1 1 84px;width:auto;min-width:72px}
+}
+@media (max-width:720px){
+ #shell{grid-template-columns:60px minmax(0,1fr)}
+ #roBar{padding:6px 8px}
+ #roBar .grp:first-child{flex-basis:130px}
+ #roTitle{max-width:96px;font-size:13.5px}
+ #roCount{font-size:12px}
+ #roDirty{font-size:12px}
+ #roBar .btn{padding:5px 9px;font-size:12.5px}
+ #roScroll{padding:12px 8px 36px}
+ #roPages.mode-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:12px}
+ .pg-head{gap:5px;padding:4px 7px}
+ .pg-num{min-width:44px;padding:2px 7px;font-size:12px}
+ .view-scroll{padding:12px 10px 30px}
+ .large-title h2{font-size:24px}
+ #lbBody{flex-direction:column}
+ #lbPanel{width:auto;max-height:40dvh;border-left:0;border-top:1px solid rgba(255,255,255,.12)}
+ #lbHead{flex-wrap:wrap;padding:8px 10px}
+}
+@media (max-height:700px){
+ #sidebar{gap:8px;padding-top:10px}
+ #pdDays{max-height:54px}
+ .brand .app-icon{width:30px;height:30px}
+ #sidebar h1{font-size:17px}
+ #roBar{padding-top:5px;padding-bottom:5px}
+ #roScroll{padding-top:12px}
+}
+/* icon rail (auto under 900px, toggle to open as overlay) */
+body.rail #shell{grid-template-columns:68px minmax(0,1fr)}
+body.rail #sidebar{padding:12px 8px 10px;align-items:stretch}
+body.rail .brand{flex-direction:column;gap:8px}
+body.rail .brand>div,body.rail .tagline,body.rail .side-label,
+body.rail #pdDays,body.rail .pathrow input,body.rail #side-set p,
+body.rail .pdf-item .nm{display:none}
+body.rail #sideToggle{margin:0 auto}
+body.rail .seg{flex-direction:column}
+body.rail .seg button{font-size:0;padding:8px 2px}
+body.rail .seg button .ic{width:19px;height:19px}
+body.rail .pathrow{justify-content:center}
+body.rail #dayBrowse{font-size:0;padding:7px 10px}
+body.rail #dayBrowse::after{content:"📁";font-size:15px}
+body.rail .pdf-item{justify-content:center;padding:9px 4px}
+body.rail .pdf-item .meta{font-size:11.5px;font-weight:650}
+body.rail #sideFoot .btn{font-size:0;padding:10px 4px}
+body.rail #sidePrimary::after{content:"💾";font-size:16px}
+body.rail #quitBtn::after{content:"⏻";font-size:16px}
+body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86vw);z-index:65;box-shadow:0 18px 50px rgba(0,0,0,.28)}
+@media (min-width:2000px){#shell{grid-template-columns:340px minmax(0,1fr)}}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.8</div></div></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.9</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -1913,7 +2012,7 @@ html,body{overflow-x:hidden}
     </div>
   </div>
   <div id="sideFoot">
-    <button class="btn pri" id="sidePrimary">💾 Save PDF</button>
+    <button class="btn pri" id="sidePrimary" title="Save PDF">💾 Save PDF</button>
     <button class="btn" id="quitBtn" title="Close PDF Maker">Quit</button>
   </div>
  </aside>
@@ -1957,7 +2056,7 @@ html,body{overflow-x:hidden}
         </div>
         <label>Zoom <select id="roZoom">
           <option value="50">50%</option><option value="75">75%</option>
-          <option value="100" selected>Fit</option></select></label></span>
+          <option value="100" selected>Fit</option></select></label>
         <button class="btn small" id="roReset" title="Back to built-in newspaper order (undoable)">Default order</button>
         <button class="btn small" id="roOpen" title="Open the OutputPDF folder">Open Output</button>
         <button class="btn pri small" id="roSave" title="Build this PDF in the order on screen (Ctrl+S)">💾 Save PDF</button>
@@ -3046,6 +3145,33 @@ $("#roSearch").addEventListener("keydown", e => {
   const next = hits.find(i => i > S.searchIdx) ?? hits[0];
   S.searchIdx = next; select(next); scrollToPage(next, false);
 });
+/* ---- responsive sidebar: icon rail on small windows, toggle opens
+   it as an overlay; on wide windows the toggle collapses/expands. ---- */
+(function(){
+  const mq = window.matchMedia("(max-width:900px)");
+  const applyMq = () => {
+    document.body.classList.remove("side-open");
+    document.body.classList.toggle("rail", mq.matches);
+  };
+  if (mq.addEventListener) mq.addEventListener("change", applyMq);
+  applyMq();
+  const tg = $("#sideToggle");
+  if (tg) tg.onclick = () => {
+    if (window.innerWidth <= 900) {
+      const open = document.body.classList.toggle("side-open");
+      document.body.classList.toggle("rail", !open);
+    } else {
+      document.body.classList.remove("side-open");
+      document.body.classList.toggle("rail");
+    }
+  };
+  $("#main").addEventListener("pointerdown", () => {
+    if (document.body.classList.contains("side-open")) {
+      document.body.classList.remove("side-open");
+      document.body.classList.add("rail");
+    }
+  });
+})();
 $("#roKeysBtn").onclick = () => {
   const k = $("#roKeys");
   k.style.display = k.style.display === "block" ? "none" : "block";
@@ -3344,8 +3470,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.8 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.8")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.9 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.9")}</p>
       <button class="btn small" id="cUpd">Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
@@ -3570,12 +3696,12 @@ def _window_geometry(screens=None):
     except Exception:
         sw = sh = 0
     if sw < 400 or sh < 400:
-        return (1400, 940, None, None, 960, 600)
+        return (1400, 940, None, None, 860, 560)
     w = max(640, min(1400, int(sw * 0.92)))
     h = max(480, min(940, int(sh * 0.92)))
     w, h = min(w, sw), min(h, sh)
     return (w, h, sx + max(0, (sw - w) // 2), sy + max(0, (sh - h) // 2),
-            min(960, w), min(600, h))
+            min(860, w), min(560, h))
 
 
 def main(argv=None):
