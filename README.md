@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.2.0
+# PDF Maker (standalone) — v1.2.1
 
 ## ⬇ Download the Windows app
 
@@ -6,7 +6,7 @@
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
 
-## Automatic updates (v1.2.0+)
+## Automatic updates (v1.2.1+)
 
 Install once — after that the app updates itself. On startup it checks the
 `VERSION` file in this repo; if a newer version exists, it downloads the new
@@ -104,7 +104,10 @@ Your archive layout is expected to be:
 ```
 
 1. **Settings** → set **Archive folder** to the folder containing the year
-   folders (default: your Documents). This powers the day chips.
+   folders (default: `Documents\Monitoring` if it exists, else your
+   Documents). This powers the day chips and today's folder. If today's
+   folder doesn't exist yet, the app shows the exact path it checked and
+   offers a one-click **Create today's folder** button.
 2. Pick a day chip (or paste/browse to any day folder), then pick a PDF
    from the sidebar list. Its pages open full-size in the built-in
    newspaper order — review them like scrolling a PDF.
@@ -147,8 +150,13 @@ Your archive layout is expected to be:
   then the app still works — it automatically falls back to your browser.
   When running from Python, the console prints
   `PDF Maker running at http://127.0.0.1:<port>/` if you need the address.
-- **"No day folders found"** — set the Archive folder in Settings, or just
-  paste/browse to a day folder directly in the sidebar.
+- **"Today's folder not found" / "No day folders found"** — check the
+  Archive folder in Settings (it should be the root containing the year
+  folders, e.g. `Documents\Monitoring`, not Documents itself). The app
+  auto-corrects the old Documents default to `Documents\Monitoring` when
+  that folder holds the archive, recognises `YYYY/Month`, `YYYY/Mon`,
+  `YYYY/MM` and `YYYY/DD-MM-YYYY` layouts, and can create today's folder
+  for you from the empty-state button.
 - **Browse… button does nothing** — the native dialog needs tkinter (included
   with the python.org installer). Pasting the path always works.
 - **Port already in use** — only if you forced `--port`; the default picks a

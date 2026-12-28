@@ -43,15 +43,132 @@ def _config_dir():
     return os.path.join(base, "pdfmaker")
 
 
+def _documents_dir():
+    return os.path.join(os.path.expanduser("~"), "Documents")
+
+
+def _monitoring_dir():
+    return os.path.join(_documents_dir(), "Monitoring")
+
+
+def _norm_path(path):
+    return os.path.normpath(os.path.expanduser(str(path or "").strip().strip('"')))
+
+
+def _same_path(a, b):
+    return os.path.normcase(_norm_path(a)) == os.path.normcase(_norm_path(b))
+
+
+_MONTH_NAMES = {m.lower() for m in
+                ("January February March April May June July August September "
+                 "October November December Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec").split()}
+
+
+def _is_year_name(name):
+    return bool(re.fullmatch(r"(?:19|20)\d{2}", name or ""))
+
+
+def _is_day_name(name):
+    return bool(re.fullmatch(r"\d{2}-\d{2}-(?:19|20)\d{2}", name or ""))
+
+
+def _is_month_name(name):
+    n = (name or "").strip().lower()
+    return n in _MONTH_NAMES or bool(re.fullmatch(r"0?[1-9]|1[0-2]", n))
+
+
+def _list_dirs(path):
+    try:
+        return [os.path.join(path, n) for n in os.listdir(path)
+                if os.path.isdir(os.path.join(path, n))]
+    except OSError:
+        return []
+
+
+def _has_archive_structure(base):
+    """True if base looks like an archive root: year folders, or day
+    folders at depth 1-3 (base/DD, base/YYYY/DD, base/YYYY/Month/DD)."""
+    if not base or not os.path.isdir(base):
+        return False
+    for child in _list_dirs(base):
+        name = os.path.basename(child)
+        if _is_year_name(name) or _is_day_name(name):
+            return True
+        for grand in _list_dirs(child):
+            if _is_day_name(os.path.basename(grand)):
+                return True
+    return False
+
+
+def _effective_base_root(base):
+    """If base points at a day/year/month folder instead of the archive
+    root, walk up to the root. Otherwise return it unchanged."""
+    base = _norm_path(base)
+    name = os.path.basename(base)
+    parent = os.path.dirname(base)
+    if _is_day_name(name):
+        if _is_month_name(os.path.basename(parent)) and _is_year_name(os.path.basename(os.path.dirname(parent))):
+            return os.path.dirname(os.path.dirname(parent))
+        if _is_year_name(os.path.basename(parent)):
+            return os.path.dirname(parent)
+        return parent
+    if _is_year_name(name):
+        return parent
+    if _is_month_name(name) and _is_year_name(os.path.basename(parent)):
+        return os.path.dirname(parent)
+    return base
+
+
+def _day_candidates(base, d):
+    """Possible locations of day d under archive root base, best first."""
+    base = _effective_base_root(base)
+    day = d.strftime("%d-%m-%Y")
+    return [
+        os.path.join(base, d.strftime("%Y"), d.strftime("%B"), day),
+        os.path.join(base, d.strftime("%Y"), d.strftime("%b"), day),
+        os.path.join(base, d.strftime("%Y"), d.strftime("%m"), day),
+        os.path.join(base, d.strftime("%Y"), day),
+        os.path.join(base, day),
+    ]
+
+
+def _canonical_day_path(base, d):
+    return _day_candidates(base, d)[0]
+
+
+def _resolve_day_path(base, d):
+    """Existing folder for day d under base (any known layout, then a
+    shallow scan), or None."""
+    base = _effective_base_root(base)
+    for cand in _day_candidates(base, d):
+        if os.path.isdir(cand):
+            return cand
+    day = d.strftime("%d-%m-%Y")
+    for child in _list_dirs(base):
+        cand = os.path.join(child, day)
+        if os.path.isdir(cand):
+            return cand
+        for grand in _list_dirs(child):
+            cand = os.path.join(grand, day)
+            if os.path.isdir(cand):
+                return cand
+    return None
+
+
 def _default_base_root():
-    docs = os.path.join(os.path.expanduser("~"), "Documents")
+    # The user's archive lives in Documents\Monitoring — prefer it
+    # whenever it exists, else plain Documents.
+    mon = _monitoring_dir()
+    if os.path.isdir(mon):
+        return mon
+    docs = _documents_dir()
     return docs if os.path.isdir(docs) else os.path.expanduser("~")
 
 
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -87,7 +204,7 @@ DEFAULT_CONFIG = {
     "compress_enabled": True,
     "smart_compression": True,
     "manual_quality": 65,
-    "base_root": "",  # archive root (YYYY/Month/DD-MM-YYYY); "" = Documents
+    "base_root": "",  # archive root; "" = Documents\Monitoring if present, else Documents
     "ui_state": {},   # PDF / tab / zoom / mode; day always defaults to today
     "update_state": {},  # last auto-update attempt {version, time} (loop guard)
 }
@@ -103,8 +220,33 @@ def load_config():
                 cfg.update({k: v for k, v in saved.items() if v is not None})
     except Exception as e:
         logging.error(f"pdfmaker.load_config: {e}")
-    if not cfg.get("base_root"):
-        cfg["base_root"] = _default_base_root()
+    saved_base = cfg.get("base_root") or ""
+    base = _norm_path(saved_base) if saved_base else _default_base_root()
+    # Correct a pointer at a day/year/month folder up to the archive root.
+    base = _effective_base_root(base)
+    # One-time migration: earlier versions defaulted to plain Documents,
+    # but the archive actually lives in Documents\Monitoring, so today
+    # was looked up under Documents\YYYY\... and never found. Switch
+    # only when the saved root is that old default (Documents/home/empty
+    # or missing) and Monitoring holds the archive. A deliberately
+    # custom root that contains day folders is never overridden.
+    mon = _monitoring_dir()
+    old_default = (not saved_base or _same_path(base, _documents_dir())
+                   or _same_path(base, os.path.expanduser("~"))
+                   or not os.path.isdir(base))
+    if old_default and not _same_path(base, mon) and os.path.isdir(mon):
+        today = _dt.date.today()
+        if (_resolve_day_path(mon, today)
+                or _has_archive_structure(mon)
+                or not _has_archive_structure(base)):
+            base = mon
+    cfg["base_root"] = base
+    if not _same_path(base, saved_base):
+        # Persist the corrected root so Settings shows the real archive.
+        try:
+            save_config(cfg)
+        except Exception:
+            pass
     return cfg
 
 
@@ -705,22 +847,41 @@ class Tool:
                     pass
 
     def _day_path(self, base, d):
-        return os.path.join(base, d.strftime("%Y"), d.strftime("%B"), d.strftime("%d-%m-%Y"))
+        return _resolve_day_path(base, d) or _canonical_day_path(base, d)
 
     def api_days(self, a):
-        """Day folders that exist in the archive, newest first (last ~45), with how many images each has."""
+        """Day folders that exist in the archive, newest first (last ~45).
+        Layout-flexible: YYYY/MonthName, YYYY/Mon, YYYY/MM, YYYY/DD and
+        base/DD are all recognised (same resolution for chips + today)."""
         out, seen = [], set()
-        base = load_config().get("base_root") or _default_base_root()
+        base = _effective_base_root(load_config().get("base_root") or _default_base_root())
         today = _dt.date.today()
         for i in range(0, 45):
             d = today - _dt.timedelta(days=i)
-            p = self._day_path(base, d)
-            if os.path.isdir(p):
+            p = _resolve_day_path(base, d)
+            if p and p not in seen:
                 out.append({"path": p, "label": d.strftime("%a %d %b %Y"), "date": d.isoformat(), "pdf": os.path.isdir(os.path.join(p, "OutputPDF"))})
                 seen.add(p)
-        today_path = self._day_path(base, today)
+        today_found = _resolve_day_path(base, today)
+        today_path = today_found or _canonical_day_path(base, today)
         return {"ok": True, "days": out, "today": today_path,
-                "today_exists": os.path.isdir(today_path), "base": base}
+                "today_exists": bool(today_found), "base": base,
+                "today_checked": _day_candidates(base, today)}
+
+    def api_create_today(self, a):
+        """Create today's day folder (YYYY/MonthName/DD-MM-YYYY) under the
+        archive root and return it, so the empty state is one click."""
+        base = _effective_base_root(load_config().get("base_root") or _default_base_root())
+        today = _dt.date.today()
+        found = _resolve_day_path(base, today)
+        if found:
+            return {"ok": True, "path": found, "base": base, "created": False}
+        path = _canonical_day_path(base, today)
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as e:
+            return {"ok": False, "error": f"Could not create {path}: {e}"}
+        return {"ok": True, "path": path, "base": base, "created": True}
 
     def api_plan(self, a):
         """Every PDF for this day, pages in the built-in default
@@ -1122,7 +1283,7 @@ body.dragging-pages *{cursor:grabbing!important}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.0</div></div>
+  <div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.1</div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -1287,7 +1448,7 @@ const kvLines = (o, sep) => Object.keys(o).map(k => k + sep + (Array.isArray(o[k
 
 const S = {
   tab: "order", scroll: { order: 0, set: 0 },
-  path: "", days: [], base: "", today: "", todayExists: false,
+  path: "", days: [], base: "", today: "", todayExists: false, todayChecked: [],
   building: false, builtSet: new Set(), buildOrder: "",
   plan: [], planPath: "", pdf: null, items: [], loaded: "",
   zoom: 100, mode: "list", sel: -1, selSet: new Set(), anchor: -1,
@@ -1327,7 +1488,7 @@ $("#sidePrimary").onclick = () => {
 /* ---------- day folder ---------- */
 async function loadDays() {
   const r = await api("pdf_days");
-  S.days = r.days || []; S.base = r.base || ""; S.today = r.today || ""; S.todayExists = !!r.today_exists;
+  S.days = r.days || []; S.base = r.base || ""; S.today = r.today || ""; S.todayExists = !!r.today_exists; S.todayChecked = r.today_checked || [];
   $("#pdDays").innerHTML = S.days.length
     ? S.days.map(d => `<button class="chip${d.path === S.path ? " ok" : ""}" data-p="${esc(d.path)}" title="${esc(d.path)}">${esc(d.label)}${d.pdf ? " · PDF ✓" : ""}</button>`).join("")
     : '<span class="sub">No day folders found under ' + esc(S.base) + "</span>";
@@ -1483,9 +1644,18 @@ async function loadPlan() {
     $("#roPages").innerHTML = isToday
       ? '<div class="card" style="max-width:640px;margin:40px auto;text-align:center">'
         + "<h3>Today's news folder isn't there yet</h3>"
-        + '<p class="sub">' + esc(S.today) + "</p>"
-        + '<p class="sub">Once today\'s clippings are saved there, reopen the app or press Browse… to pick a folder. Recent days are in the sidebar.</p></div>'
+        + '<p class="sub">Archive folder: ' + esc(S.base) + "</p>"
+        + '<p class="sub">Checked: ' + esc(S.today) + "</p>"
+        + '<p class="sub">Create it now, or press Browse… to pick a folder. Recent days are in the sidebar.</p>'
+        + '<button class="btn pri" id="createToday">Create today\'s folder</button></div>'
       : "";
+    const ct = $("#createToday");
+    if (ct) ct.onclick = async () => {
+      ct.disabled = true; ct.textContent = "Creating…";
+      const x = await api("pdf_create_today");
+      if (x.ok && x.path) { toast("Today's folder ready ✓", "ok", 2000); await loadDays(); setPath(x.path, true); }
+      else { toast(x.error || "Could not create folder", "error", 4500); ct.disabled = false; ct.textContent = "Create today's folder"; }
+    };
     pageEls.clear();
     S.plan = []; S.items = []; S.loaded = ""; S.planPath = ""; S.pdf = null;
     updateBar(); return;
@@ -2018,7 +2188,7 @@ async function loadSettings(force) {
    <div class="large-title"><h2>Settings</h2><p>Archive, compression and report layout. Edits are kept until you save.</p></div>
    <div class="set-grid">
     <div class="card"><h4>Archive folder</h4>
-      <p class="sub" style="margin-top:0">Contains YYYY / Month / DD-MM-YYYY day folders.</p>
+      <p class="sub" style="margin-top:0">Current archive root — contains YYYY / Month / DD-MM-YYYY day folders (e.g. Documents\\Monitoring).</p>
       <div class="pathrow"><input id="cBase" style="flex:1" value="${esc(c.base_root || "")}"><button class="btn small" id="cBrowse">Browse…</button></div></div>
     <div class="card"><h4>Compression</h4>
       ${sw("cEn", c.compress_enabled, "Compress images")}
@@ -2034,8 +2204,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.0")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.1 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.1")}</p>
       <button class="btn small" id="cUpd">Check for updates</button></div>
    </div>
    <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>
