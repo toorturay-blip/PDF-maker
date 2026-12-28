@@ -44,7 +44,7 @@ def _default_base_root():
     return docs if os.path.isdir(docs) else os.path.expanduser("~")
 
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 CONFIG_FILE = os.path.join(_config_dir(), "pdfmaker_config.json")
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png")
@@ -77,7 +77,7 @@ DEFAULT_CONFIG = {
     "smart_compression": True,
     "manual_quality": 65,
     "base_root": "",  # archive root (YYYY/Month/DD-MM-YYYY); "" = Documents
-    "ui_state": {},   # last day folder / PDF / tab / zoom, restored on reopen
+    "ui_state": {},   # PDF / tab / zoom / mode; day always defaults to today
 }
 
 
@@ -394,13 +394,40 @@ class Tool:
         return {"ok": True, "events": evs, "next": total, "running": self.running}
 
     def api_browse(self, a):
-        """Native folder-picker dialog (tkinter). Returns {ok, path} or
-        {ok: True, path: ""} when cancelled."""
+        """Native folder-picker. In the desktop window this uses pywebview's
+        own dialog (tkinter is unreliable/absent in the PyInstaller
+        --windowed build, which is why Browse appeared dead). tkinter is a
+        lazy-import fallback for browser mode only. Returns {ok, path},
+        {ok: True, path: ""} when cancelled, or {ok: False, error}."""
+        initial = (a.get("initial") or "").strip().strip('"')
+        if not os.path.isdir(initial):
+            initial = load_config().get("base_root") or _default_base_root()
+        # 1) pywebview native dialog (the normal EXE path)
+        win = globals().get("_WINDOW")
+        if win is not None:
+            try:
+                import webview
+                folder_dialog = getattr(webview, "FOLDER_DIALOG", None)
+                if folder_dialog is None:  # newer pywebview
+                    folder_dialog = webview.FileDialog.FOLDER
+                chosen = win.create_file_dialog(folder_dialog, directory=initial)
+                if not chosen:
+                    return {"ok": True, "path": ""}
+                if isinstance(chosen, (list, tuple)):
+                    chosen = chosen[0] if chosen else ""
+                return {"ok": True, "path": str(chosen)}
+            except Exception as e:
+                logging.exception("pdfmaker.api_browse pywebview")
+                return {"ok": False, "error": f"Folder dialog failed: {e} — paste the path instead."}
+        # 2) tkinter fallback (browser mode; never imported at top level)
+        if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+            return {"ok": False, "error": "Folder dialog unavailable (no display) — paste the path instead."}
         try:
             import tkinter as tk
             from tkinter import filedialog
         except Exception:
             return {"ok": False, "error": "Folder dialog unavailable — paste the path instead."}
+        root = None
         try:
             root = tk.Tk()
             root.withdraw()
@@ -408,14 +435,17 @@ class Tool:
                 root.attributes("-topmost", True)
             except Exception:
                 pass
-            initial = (a.get("initial") or "").strip().strip('"')
             chosen = filedialog.askdirectory(
-                title="Choose folder",
-                initialdir=initial if os.path.isdir(initial) else _default_base_root())
-            root.destroy()
+                title="Choose folder", initialdir=initial, parent=root)
             return {"ok": True, "path": chosen or ""}
         except Exception as e:
-            return {"ok": False, "error": f"Folder dialog failed: {e}"}
+            return {"ok": False, "error": f"Folder dialog failed: {e} — paste the path instead."}
+        finally:
+            if root is not None:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
 
     def _day_path(self, base, d):
         return os.path.join(base, d.strftime("%Y"), d.strftime("%B"), d.strftime("%d-%m-%Y"))
@@ -431,7 +461,9 @@ class Tool:
             if os.path.isdir(p):
                 out.append({"path": p, "label": d.strftime("%a %d %b %Y"), "date": d.isoformat(), "pdf": os.path.isdir(os.path.join(p, "OutputPDF"))})
                 seen.add(p)
-        return {"ok": True, "days": out, "today": self._day_path(base, today), "base": base}
+        today_path = self._day_path(base, today)
+        return {"ok": True, "days": out, "today": today_path,
+                "today_exists": os.path.isdir(today_path), "base": base}
 
     def api_plan(self, a):
         """Every PDF for this day, pages in the built-in default
@@ -807,7 +839,7 @@ body.dragging-pages *{cursor:grabbing!important}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.1.0</div></div>
+  <div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.1.1</div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -939,10 +971,10 @@ function insertionIndex(rects, x, y, grid) {
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function api(name, args) {
+async function api(name, args, timeoutMs) {
   try {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 30000);
+    const timer = setTimeout(() => ctl.abort(), timeoutMs || 30000);
     const r = await fetch("/api/" + name, { method: "POST", signal: ctl.signal,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(args || {}) });
     clearTimeout(timer);
@@ -958,7 +990,7 @@ const kvLines = (o, sep) => Object.keys(o).map(k => k + sep + (Array.isArray(o[k
 
 const S = {
   tab: "order", scroll: { order: 0, set: 0 },
-  path: "", days: [], base: "", today: "",
+  path: "", days: [], base: "", today: "", todayExists: false,
   building: false, builtSet: new Set(), buildOrder: "",
   plan: [], planPath: "", pdf: null, items: [], loaded: "",
   zoom: 100, mode: "list", sel: -1, selSet: new Set(), anchor: -1,
@@ -969,7 +1001,7 @@ let uiSaveTimer = null;
 function persistUI() {
   clearTimeout(uiSaveTimer);
   uiSaveTimer = setTimeout(() => api("pdf_ui_save",
-    { ui: { last_path: S.path, last_pdf: S.pdf || "", last_tab: S.tab,
+    { ui: { last_pdf: S.pdf || "", last_tab: S.tab,
             zoom: S.zoom, mode: S.mode } }), 400);
 }
 const scrollEl = { order: () => $("#roScroll"), set: () => $("#setScroll") };
@@ -997,7 +1029,7 @@ $("#sidePrimary").onclick = () => {
 /* ---------- day folder ---------- */
 async function loadDays() {
   const r = await api("pdf_days");
-  S.days = r.days || []; S.base = r.base || ""; S.today = r.today || "";
+  S.days = r.days || []; S.base = r.base || ""; S.today = r.today || ""; S.todayExists = !!r.today_exists;
   $("#pdDays").innerHTML = S.days.length
     ? S.days.map(d => `<button class="chip${d.path === S.path ? " ok" : ""}" data-p="${esc(d.path)}" title="${esc(d.path)}">${esc(d.label)}${d.pdf ? " · PDF ✓" : ""}</button>`).join("")
     : '<span class="sub">No day folders found under ' + esc(S.base) + "</span>";
@@ -1015,6 +1047,26 @@ function setPath(p, refresh) {
   persistUI();
   if (refresh) loadPlan();
 }
+/* folder picker: native dialog via backend; long timeout (user may browse
+   a while), visible error toast on failure, never silent */
+async function browseFolder(initial, btn) {
+  const old = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
+  try {
+    const x = await api("pdf_browse", { initial: initial || "" }, 10 * 60 * 1000);
+    if (!x.ok) { toast(x.error || "Folder dialog failed — paste the path instead.", "error", 4500); return ""; }
+    return x.path || "";
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = old; }
+  }
+}
+$("#dayBrowse").onclick = async (ev) => {
+  const chosen = await browseFolder($("#dayPath").value || S.path || S.base, ev.currentTarget);
+  if (chosen) { setPath(chosen, true); loadDays(); }
+};
+$("#dayPath").addEventListener("keydown", e => {
+  if (e.key === "Enter") { setPath($("#dayPath").value, true); loadDays(); }
+});
 /* build progress: Save PDF builds one PDF; poll for page progress + done */
 let since = 0;
 async function poll() {
@@ -1056,9 +1108,19 @@ async function loadPlan() {
   if (S.planPath === S.path && S.plan.length && !dirty()) { renderPdfList(); return; }
   const r = await api("pdf_plan", { path: S.path });
   if (!r.ok) {
-    toast(r.error, "error", 3500);
-    $("#roPdfs").innerHTML = '<span class="tag bad">' + esc(r.error) + "</span>";
-    $("#roPages").innerHTML = ""; pageEls.clear();
+    const isToday = S.path && S.path === S.today;
+    const msg = isToday
+      ? "Today's folder not found yet: " + S.today
+      : r.error;
+    toast(msg, isToday ? "warn" : "error", 4500);
+    $("#roPdfs").innerHTML = '<span class="tag ' + (isToday ? "warn" : "bad") + '">' + esc(msg) + "</span>";
+    $("#roPages").innerHTML = isToday
+      ? '<div class="card" style="max-width:640px;margin:40px auto;text-align:center">'
+        + "<h3>Today's news folder isn't there yet</h3>"
+        + '<p class="sub">' + esc(S.today) + "</p>"
+        + '<p class="sub">Once today\'s clippings are saved there, reopen the app or press Browse… to pick a folder. Recent days are in the sidebar.</p></div>'
+      : "";
+    pageEls.clear();
     S.plan = []; S.items = []; S.loaded = ""; S.planPath = ""; S.pdf = null;
     updateBar(); return;
   }
@@ -1608,10 +1670,9 @@ async function loadSettings(force) {
    </div>
    <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>
      <button class="btn pri" id="cSave">Save settings</button></div>`;
-  $("#cBrowse").onclick = async () => {
-    const x = await api("pdf_browse", { initial: $("#cBase").value });
-    if (x.ok && x.path) $("#cBase").value = x.path;
-    else if (!x.ok && x.error) toast(x.error, "error", 3000);
+  $("#cBrowse").onclick = async (ev) => {
+    const chosen = await browseFolder($("#cBase").value, ev.currentTarget);
+    if (chosen) $("#cBase").value = chosen;
   };
   $("#cQ").oninput = () => $("#qV").textContent = $("#cQ").value;
   $("#cReset").onclick = async () => {
@@ -1651,8 +1712,11 @@ $("#quitBtn").onclick = async () => {
   S.mode = ui.mode === "grid" ? "grid" : "list";
   if (ui.last_pdf) S.pdf = ui.last_pdf;
   await loadDays();
-  const startPath = (ui.last_path && ui.last_path.trim()) || (S.days[0] ? S.days[0].path : S.today);
-  setPath(startPath, false);
+  /* Always open today's news by default — never the last-opened day.
+     If today's folder doesn't exist yet, loadPlan shows a clear
+     not-found state for today's path instead of silently opening
+     an older day. Recent-day chips/Browse still switch days. */
+  setPath(S.today, false);
   loadPlan(); loadSettings(false); poll();
   go(ui.last_tab === "set" ? "set" : "order");
 })();

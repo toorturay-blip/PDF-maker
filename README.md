@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.1.0
+# PDF Maker (standalone) — v1.1.1
 
 ## ⬇ Download the Windows app
 
@@ -7,7 +7,7 @@ Windows SmartScreen may warn because the EXE is unsigned: **More info → Run an
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
 
 
-**Simple flow: pick a day → pick a PDF → reorder its pages → Save PDF.**
+**Simple flow: today's news opens by default → pick a PDF → reorder its pages → Save PDF.** Use **Browse…** or the Recent days chips to open another day.
 Pages always open in the built-in newspaper order. Nothing is built before
 you reorder, and the reorder itself is never saved — **Save PDF** builds
 that one PDF, in the exact order on screen, into `OutputPDF\`. That's it.
@@ -22,7 +22,7 @@ everything cleanly.
 
 Switching to Settings and back never loses your place: day folder, the PDF
 you were reordering, loaded page images, and scroll positions are kept.
-Reopening the app restores your last day folder, PDF, and zoom. If you
+Reopening the app always opens **today's** day folder by default (not the last one you viewed); if today's folder doesn't exist yet it says so clearly instead of opening an older day. PDF choice, tab, zoom and view mode are remembered. If you
 reorder and try to switch PDF/day or quit without saving, the app asks
 first — an unbuilt reorder is never silently kept or applied later.
 
