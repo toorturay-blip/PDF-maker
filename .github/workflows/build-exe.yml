@@ -33,9 +33,7 @@ jobs:
       - name: Build PDFMaker.exe
         shell: pwsh
         run: |
-          $icon = @()
-          if (Test-Path icon.ico) { $icon = @("--icon", "icon.ico") }
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name PDFMaker --collect-all webview @icon pdfmaker.py
+          python -m PyInstaller --noconfirm --clean pdfmaker.spec
           if (-not (Test-Path dist/PDFMaker.exe)) { throw "PDFMaker.exe was not produced" }
           Get-Item dist/PDFMaker.exe | Select-Object Name, Length
 
