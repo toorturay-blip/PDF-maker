@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.2.6
+# PDF Maker (standalone) — v1.2.7
 
 ## ⬇ Download the Windows app
 
@@ -79,13 +79,28 @@ Reopening the app always opens **today's** day folder by default (not the last o
 reorder and try to switch PDF/day or quit without saving, the app asks
 first — an unbuilt reorder is never silently kept or applied later.
 
-## Look & feel (v1.2.6)
+## View, crop & padding (v1.2.7)
 
-Modern SaaS-style glass UI: translucent blurred sidebar/toolbar/cards/
-toasts over a subtle flame-tinted aurora background, staggered card
-entrance, hover lift, spring modals and toast slide-ins — transform/
-opacity animations only, dark-mode glass variants, and
-`prefers-reduced-motion` respected. News page images stay untouched.
+**Click a page image** to pop open the **real full-resolution image**
+(not the preview): Fit / 100%, mouse-wheel zoom, drag to pan,
+double-click to toggle zoom, ←/→ for previous/next page, Esc to close.
+
+In that view, **✂ Crop** lets you drag a box (8 handles + move) to cut
+the page, and **▭ Padding** adds white padding (all-sides slider or
+per-side %). **Apply edit** marks the card with an orange **Edited**
+badge and the preview updates; the edit is baked into the PDF when you
+Save PDF. Original image files are never modified, edits are undoable
+(Ctrl+Z), and unsaved edits warn before switching PDF/day or quitting.
+(G toggles Pages/Grid — double-click no longer does.)
+
+## Look & feel (v1.2.7)
+
+UI look reverted to the **v1.2.2 solid Apple style** (no glass blur,
+aurora, or micro-motion), keeping all functional fixes since:
+marquee select, exact hitbox drag targeting, updater restart, and
+version-info build. Performance pass: smaller Grid previews (600px),
+max 4 concurrent image loads, lazy/async decoding, cached marquee
+rects, cheap shadows, no blur over scrolling content.
 
 ## Selecting & dragging pages (v1.2.3)
 

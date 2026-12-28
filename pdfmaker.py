@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.6"
+VERSION = "1.2.7"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -373,7 +373,57 @@ def build_tasks(day_folder, cfg, create_out=True):
     return tasks
 
 
-def render_pdf(task, progress_cb=None, title=None):
+def normalize_edit(edit):
+    """Validate a per-page edit {crop:[x0,y0,x1,y1], pad:[t,r,b,l]}.
+    Crop is fractions of the original image; pad is white padding as a
+    fraction of the cropped width (l/r) / height (t/b). Returns a clean
+    dict, or None for no edit / invalid input. Originals never touched."""
+    if not isinstance(edit, dict):
+        return None
+    try:
+        crop = [float(v) for v in (edit.get("crop") or [0, 0, 1, 1])]
+        pad = [float(v) for v in (edit.get("pad") or [0, 0, 0, 0])]
+    except (TypeError, ValueError):
+        return None
+    if len(crop) != 4 or len(pad) != 4:
+        return None
+    x0, y0, x1, y1 = crop
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        return None
+    if (x1 - x0) < 0.02 or (y1 - y0) < 0.02:
+        return None
+    if any(v < 0 or v > 0.5 for v in pad):
+        return None
+    crop = [round(v, 4) for v in crop]
+    pad = [round(v, 4) for v in pad]
+    if crop == [0, 0, 1, 1] and pad == [0, 0, 0, 0]:
+        return None
+    return {"crop": crop, "pad": pad}
+
+
+def apply_edit(im, edit):
+    """Crop then white-pad a PIL image (RGB) per normalize_edit output."""
+    from PIL import Image
+    if not edit:
+        return im
+    w, h = im.size
+    x0, y0, x1, y1 = edit["crop"]
+    box = (int(round(x0 * w)), int(round(y0 * h)),
+           max(int(round(x0 * w)) + 1, int(round(x1 * w))),
+           max(int(round(y0 * h)) + 1, int(round(y1 * h))))
+    im = im.crop(box)
+    t, r, b, l = edit["pad"]
+    if t or r or b or l:
+        cw, ch = im.size
+        pl, pr = int(round(l * cw)), int(round(r * cw))
+        pt, pb = int(round(t * ch)), int(round(b * ch))
+        canvas = Image.new("RGB", (cw + pl + pr, ch + pt + pb), (255, 255, 255))
+        canvas.paste(im, (pl, pt))
+        im = canvas
+    return im
+
+
+def render_pdf(task, progress_cb=None, title=None, edits=None):
     from PIL import Image
     from reportlab.pdfgen import canvas as pdf_canvas
     from reportlab.lib.pagesizes import A4
@@ -388,8 +438,9 @@ def render_pdf(task, progress_cb=None, title=None):
         c = pdf_canvas.Canvas(out, pagesize=A4)
         c.setTitle(title or os.path.splitext(name)[0])
         pages = 0
-        for jpg in files:
+        for fi, jpg in enumerate(files):
             try:
+                edit = edits[fi] if edits and fi < len(edits) else None
                 do, tw, tq = False, 1600, 65
                 if comp:
                     if smart:
@@ -397,7 +448,21 @@ def render_pdf(task, progress_cb=None, title=None):
                     else:
                         do, tq = True, qual
                         tw = 2500 if qual > 80 else (1600 if qual > 50 else 1000)
-                if do:
+                if edit:
+                    from PIL import ImageOps
+                    with Image.open(jpg) as im:
+                        im = ImageOps.exif_transpose(im)
+                        im = im.convert("RGB") if im.mode != "RGB" else im
+                        im = apply_edit(im, edit)
+                        w, h = im.size
+                        tw2 = tw if do else 2500
+                        if w > tw2:
+                            im = im.resize((tw2, max(1, int(h * tw2 / float(w)))), Image.Resampling.LANCZOS)
+                        buf = io.BytesIO()
+                        im.save(buf, format="JPEG", quality=tq if do else 88, optimize=True)
+                        buf.seek(0)
+                        obj = ImageReader(buf)
+                elif do:
                     with Image.open(jpg) as im:
                         im = im.convert("RGB") if im.mode != "RGB" else im
                         w, h = im.size
@@ -464,13 +529,15 @@ def _preview_cache_dir():
     os.makedirs(d, exist_ok=True)
     return d
 
-def make_preview(full, width):
+def make_preview(full, width, edit=None):
     """JPEG bytes for `full` scaled to <=width px. Disk-cached by
     path+mtime+size+width; uses JPEG draft mode so huge newspaper scans
     decode at reduced size instead of full resolution."""
     width = max(80, min(1600, int(width or 1200)))
     st = os.stat(full)
-    key = hashlib.sha1(f"{os.path.realpath(full)}|{st.st_mtime_ns}|{st.st_size}|{width}".encode()).hexdigest()
+    edit = normalize_edit(edit)
+    ekey = json.dumps(edit, sort_keys=True) if edit else ""
+    key = hashlib.sha1(f"{os.path.realpath(full)}|{st.st_mtime_ns}|{st.st_size}|{width}|{ekey}".encode()).hexdigest()
     cache = os.path.join(_preview_cache_dir(), key + ".jpg")
     try:
         with open(cache, "rb") as f:
@@ -486,13 +553,16 @@ def make_preview(full, width):
             pass
         from PIL import Image, ImageOps
         with Image.open(full) as im:
-            try:
-                im.draft("RGB", (width, width * 4))  # fast partial JPEG decode
-            except Exception:
-                pass
+            if not edit:
+                try:
+                    im.draft("RGB", (width, width * 4))  # fast partial decode
+                except Exception:
+                    pass
             im = ImageOps.exif_transpose(im)
             if im.mode != "RGB":
                 im = im.convert("RGB")
+            if edit:
+                im = apply_edit(im, edit)
             if im.width > width:
                 im = im.resize((width, max(1, round(im.height * width / im.width))),
                                Image.Resampling.LANCZOS)
@@ -1193,17 +1263,28 @@ class Tool:
                 return {"ok": False, "error": f"Not an image in that folder: {rel}"}
             used.add(clean.lower())
             files.append(full)
+        raw_edits = a.get("edits") or {}
+        if not isinstance(raw_edits, dict):
+            return {"ok": False, "error": "Bad edits."}
+        edit_by_rel = {}
+        for rel, ed in raw_edits.items():
+            clean = by_lower.get(str(rel).replace(chr(92), "/").lower())
+            norm = normalize_edit(ed)
+            if clean is None or norm is None:
+                return {"ok": False, "error": f"Bad edit for page: {rel}"}
+            edit_by_rel[clean.lower()] = norm
+        edits = [edit_by_rel.get(str(rel).replace(chr(92), "/").lower()) for rel in order]
         with self.lock:
             if self.running:
                 return {"ok": False, "error": "A PDF is already building — wait for it to finish."}
             self.running = True
         out_dir = os.path.join(p, "OutputPDF")
         threading.Thread(target=self._build_one,
-                         args=(files, out_dir, name, comp, smart, qual, cfg),
+                         args=(files, out_dir, name, comp, smart, qual, cfg, edits),
                          daemon=True, name="PDFMakerBuild").start()
         return {"ok": True, "pages": len(files)}
 
-    def _build_one(self, files, out_dir, name, comp, smart, qual, cfg):
+    def _build_one(self, files, out_dir, name, comp, smart, qual, cfg, edits=None):
         t0 = time.time()
         tmp = os.path.join(out_dir, ".building-" + name)
         try:
@@ -1212,7 +1293,7 @@ class Tool:
             def prog(n, total):
                 self._emit(ev="build_progress", pdf=name, n=n, total=total)
             r = render_pdf((files, tmp, comp, smart, qual), progress_cb=prog,
-                           title=os.path.splitext(name)[0])
+                           title=os.path.splitext(name)[0], edits=edits)
             good, msg = r[0], r[1]
             pages = r[2] if len(r) > 2 else 0
             if good:
@@ -1321,7 +1402,7 @@ button,input,select,textarea{font-family:inherit}
 #sidebar h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
 #sidebar .tagline{color:var(--sub);font-size:12.5px;margin-top:2px}
 .seg{display:flex;background:rgba(118,118,128,.16);border-radius:11px;padding:3px;gap:2px}
-.seg button{flex:1;border:0;background:transparent;padding:7px 4px;border-radius:8px;cursor:pointer;font-size:13.5px;font-weight:500;color:var(--text);transition:all .2s;white-space:nowrap}
+.seg button{flex:1;border:0;background:transparent;padding:7px 4px;border-radius:8px;cursor:pointer;font-size:13.5px;font-weight:500;color:var(--text);transition:background .12s;white-space:nowrap}
 .seg button.on{background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.15);font-weight:600}
 .side-label{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);margin:2px 2px 6px}
 .pathrow{display:flex;gap:6px}
@@ -1331,13 +1412,13 @@ button,input,select,textarea{font-family:inherit}
 #sideFoot{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border);padding-top:12px}
 #sideFoot .btn{width:100%;padding:10px 14px}
 .pdf-list{display:flex;flex-direction:column;gap:6px}
-.pdf-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--border);background:#fff;border-radius:12px;padding:9px 11px;cursor:pointer;font-size:13px;transition:all .15s}
+.pdf-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--border);background:#fff;border-radius:12px;padding:9px 11px;cursor:pointer;font-size:13px;transition:background .12s}
 .pdf-item:hover{background:#f0f4fb}
 .pdf-item.on{border-color:var(--pri);background:var(--chip);box-shadow:inset 0 0 0 1px var(--pri)}
 .pdf-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
 .pdf-item .meta{color:var(--sub);font-size:12px;white-space:nowrap}
 .pdf-item .custom{color:var(--ok);font-weight:700}
-.chip{border:1px solid var(--border);background:#fff;padding:5px 11px;border-radius:980px;cursor:pointer;font-size:12.5px;transition:all .15s}
+.chip{border:1px solid var(--border);background:#fff;padding:5px 11px;border-radius:980px;cursor:pointer;font-size:12.5px;transition:background .12s}
 .chip:hover{background:#f0f4fb}
 .chip.ok{background:var(--pri);color:#fff;border-color:transparent;font-weight:600}
 /* ---------- main ---------- */
@@ -1346,7 +1427,7 @@ button,input,select,textarea{font-family:inherit}
 .view-scroll{flex:1;min-height:0;overflow-y:auto;padding:18px 20px 40px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow)}
 .card h4{margin:0 0 10px;font-size:15px;font-weight:600;letter-spacing:-.01em}
-.btn{border:1px solid var(--border);background:#fff;color:var(--text);padding:7px 15px;border-radius:980px;cursor:pointer;font-size:14px;font-weight:500;transition:all .15s;white-space:nowrap}
+.btn{border:1px solid var(--border);background:#fff;color:var(--text);padding:7px 15px;border-radius:980px;cursor:pointer;font-size:14px;font-weight:500;transition:background .12s;white-space:nowrap}
 .btn:hover{background:#f5f5f7}.btn:active{transform:scale(.97)}
 .btn.pri{background:var(--pri);color:#fff;border-color:transparent}
 .btn.pri:hover{background:var(--pri-h)}
@@ -1383,7 +1464,7 @@ input[type=checkbox]{accent-color:var(--pri);width:16px;height:16px;flex:none}
 #roDirty{color:var(--warn);font-weight:700;font-size:13px;white-space:nowrap}
 #roTitle{font-size:14.5px;font-weight:650;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mode-seg{display:inline-flex;background:rgba(118,118,128,.16);border-radius:10px;padding:2px;gap:2px}
-.mode-seg button{border:0;background:transparent;padding:5px 12px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;color:var(--text);transition:all .15s}
+.mode-seg button{border:0;background:transparent;padding:5px 12px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;color:var(--text);transition:background .12s}
 .mode-seg button.on{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.15);font-weight:600}
 #roKeys{display:none;margin:14px 20px 0}
 #roKeys table{border-collapse:collapse;font-size:13.5px}
@@ -1534,95 +1615,63 @@ html,body{overflow-x:hidden}
  .pg-skel{background:linear-gradient(100deg,#2c2c2e 40%,#3a3a3c 50%,#2c2c2e 60%);background-size:200% 100%}
 }
 
-/* ---- modern SaaS glass polish (v1.2.6): glassmorphism + micro-motion.
-   Transform/opacity only; news page images themselves are untouched;
-   readability first; reduced-motion respected at the end. ---- */
-:root{
- --glass-card:rgba(255,255,255,.68);--glass-soft:rgba(255,255,255,.52);
- --glass-border:rgba(255,255,255,.65);--glass-hi:inset 0 1px 0 rgba(255,255,255,.75);
- --aurora:radial-gradient(720px 460px at 88% -8%,rgba(255,149,0,.20),transparent 62%),
-          radial-gradient(820px 540px at -12% 108%,rgba(255,59,48,.14),transparent 62%),
-          radial-gradient(900px 620px at 55% 118%,rgba(10,132,255,.16),transparent 64%),
-          radial-gradient(640px 420px at 8% -12%,rgba(94,92,230,.14),transparent 62%);
-}
-body{background:var(--bg)}
-#sidebar{background:rgba(246,246,248,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
- 
- border-right:1px solid var(--glass-border);box-shadow:var(--glass-hi),12px 0 34px rgba(0,0,0,.05)}
-#roBar{background:rgba(251,251,253,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
- 
- border-bottom:1px solid var(--glass-border);box-shadow:var(--glass-hi),0 10px 30px rgba(0,0,0,.05)}
-.card{background:var(--card);
- border:1px solid var(--glass-border);
- box-shadow:var(--glass-hi),var(--shadow);transition:transform .28s cubic-bezier(.2,.9,.3,1),box-shadow .28s}
-
-.pdf-item,.chip,.btn:not(.pri){background:#fff;
- border-color:var(--glass-border);box-shadow:var(--glass-hi)}
-.pdf-item{transition:transform .22s cubic-bezier(.2,.9,.3,1),background .18s,box-shadow .22s,border-color .18s;
-}
-.pdf-item:hover{background:#f0f4fb}
-.pdf-item.on{background:linear-gradient(120deg,rgba(0,113,227,.18),rgba(100,210,255,.16))}
-.chip{transition:transform .18s cubic-bezier(.2,.9,.3,1),background .15s}
-.chip:hover{transform:translateY(-1px)}.chip:active{transform:scale(.95)}
-.btn{transition:transform .16s cubic-bezier(.2,.9,.3,1),background .15s,box-shadow .2s}
-.btn:hover{transform:translateY(-1px)}.btn:active{transform:scale(.96)}
-.btn.pri{background:linear-gradient(120deg,#0071e3,#0a84ff 55%,#64d2ff);box-shadow:0 6px 18px rgba(0,113,227,.32),inset 0 1px 0 rgba(255,255,255,.35)}
-.btn.pri:hover{background:linear-gradient(120deg,#0077ed,#0a84ff 55%,#64d2ff);box-shadow:0 9px 24px rgba(0,113,227,.38),inset 0 1px 0 rgba(255,255,255,.35)}
-.seg,.mode-seg{background:rgba(118,118,128,.14);
- box-shadow:inset 0 1px 3px rgba(0,0,0,.06)}
-.seg button,.mode-seg button{transition:transform .2s cubic-bezier(.2,.9,.3,1),background .2s,box-shadow .2s}
-.seg button.on,.mode-seg button.on{background:rgba(255,255,255,.92);box-shadow:0 3px 10px rgba(0,0,0,.14),var(--glass-hi)}
-.pathrow input,#roBar input,#roBar select,.field input,textarea,select,.pg-send{
- background:rgba(255,255,255,.72);transition:transform .3s cubic-bezier(.2,1.4,.3,1)}
-.brand:hover .app-icon{transform:scale(1.06) rotate(-3deg)}
-@keyframes riseIn{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
-.pg{transition:box-shadow .15s}
-body:not(.dragging-pages):not(.marqueeing) .pg:hover{box-shadow:0 0 0 1px rgba(0,113,227,.18),0 16px 44px rgba(0,0,0,.20),0 4px 12px rgba(0,0,0,.10)}
-.pg.sel,.pg.multi,.pg.marquee-hit{transition:box-shadow .18s}
-.pg-head{background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(251,251,253,.78));
- box-shadow:0 3px 10px rgba(0,113,227,.35)}
-.pg-skel{background:linear-gradient(100deg,rgba(240,240,243,.9) 40%,rgba(255,255,255,.95) 50%,rgba(240,240,243,.9) 60%);
-}
-@keyframes skel{to{background-position:-200% 0}}
-.pg-placeholder{
-}
-@keyframes phPulse{0%,100%{background:rgba(0,113,227,.06)}50%{background:rgba(0,113,227,.13)}}
-#dragGhost{box-shadow:0 34px 74px rgba(0,0,0,.46),0 8px 22px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.35)}
-#marquee{
- background:linear-gradient(135deg,rgba(0,113,227,.16),rgba(100,210,255,.12))}
-.toast{
- border:1px solid rgba(255,255,255,.22);box-shadow:0 14px 38px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.25);
- animation:toastIn .42s cubic-bezier(.2,1.35,.3,1) both}
-@keyframes toastIn{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
-.toast.out{opacity:0;transform:translateY(8px) scale(.97);transition:opacity .25s,transform .25s}
-.view.enter{animation:viewIn .38s cubic-bezier(.2,.9,.3,1) both}
-@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-#roKeys{animation:riseIn .35s cubic-bezier(.2,.9,.3,1) both}
-.upd-card,#updBanner{border-color:var(--glass-border);box-shadow:var(--glass-hi),0 24px 60px rgba(0,0,0,.24)}
-@media (prefers-color-scheme:dark){
- :root{--glass-card:rgba(44,44,46,.62);--glass-soft:rgba(58,58,60,.55);
-  --glass-border:rgba(255,255,255,.14);--glass-hi:inset 0 1px 0 rgba(255,255,255,.10);
-  --aurora:radial-gradient(720px 460px at 88% -8%,rgba(255,149,0,.16),transparent 62%),
-           radial-gradient(820px 540px at -12% 108%,rgba(255,69,58,.12),transparent 62%),
-           radial-gradient(900px 620px at 55% 118%,rgba(10,132,255,.18),transparent 64%),
-           radial-gradient(640px 420px at 8% -12%,rgba(94,92,230,.18),transparent 62%)}
- #sidebar{background:rgba(36,36,38,.96)}
- #roBar{background:rgba(28,28,30,.96)}
- .pdf-item:hover{background:rgba(72,72,74,.85)}
- .seg button.on,.mode-seg button.on{background:rgba(88,88,92,.95)}
- .pathrow input,#roBar input,#roBar select,.field input,textarea,select,.pg-send{background:rgba(58,58,60,.72)}
- .pg-head{background:linear-gradient(180deg,rgba(58,58,60,.88),rgba(44,44,46,.82))}
- .pg-skel{background:linear-gradient(100deg,rgba(44,44,46,.9) 40%,rgba(72,72,74,.95) 50%,rgba(44,44,46,.9) 60%);background-size:200% 100%}
-}
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
   transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
-
+/* ---- v1.2.7: UI look reverted to v1.2.2 (solid Apple UI, no glass/
+   aurora/micro-motion) + perf: cheap shadows, no blur over scroll,
+   transitions only on transform/opacity/background ---- */
+:root{--side:#f6f6f8;--glass:#fbfbfd;--page-shadow:0 2px 10px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.08);
+ --shadow:0 2px 12px rgba(0,0,0,.07),0 1px 3px rgba(0,0,0,.05)}
+#sidebar{background:var(--side)}
+#roBar{background:var(--glass)}
+.pg{transition:none}
+.pg:hover{box-shadow:0 0 0 1px rgba(0,113,227,.25),var(--page-shadow)}
+.pg-img{transition:opacity .18s}
+.btn,.chip,.pdf-item,.seg button,.mode-seg button{transition:background .12s,transform .12s}
+.btn.pri{background:var(--pri);box-shadow:none}
+.btn.pri:hover{background:var(--pri-h)}
+.pdf-item.on{background:var(--chip)}
+.pg-head{background:#fbfbfd}
+.pg-skel{background:#f5f5f7}
+.edited-badge{display:none;background:#ff9500;color:#fff;font-weight:700;border-radius:980px;
+ padding:2px 9px;font-size:11.5px;white-space:nowrap;flex:none}
+.pg.edited .edited-badge{display:inline-block}
+@media (prefers-color-scheme:dark){
+ :root{--side:#242426;--glass:#1c1c1e;--page-shadow:0 2px 10px rgba(0,0,0,.5)}
+ .pg-head{background:#2c2c2e}.pg-skel{background:#2c2c2e}
+}
+/* ---- lightbox: real full-res image + crop/padding editor ---- */
+#lb{position:fixed;inset:0;z-index:120;background:rgba(18,18,20,.96);display:none;flex-direction:column;color:#f5f5f7}
+#lb.open{display:flex}
+#lbHead{display:flex;align-items:center;gap:10px;padding:10px 16px;flex:none}
+#lbTitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
+#lbTitle .src{color:#98989f;font-weight:400}
+#lb .btn{background:#3a3a3c;color:#f5f5f7;border-color:transparent}
+#lb .btn.pri{background:var(--pri);color:#fff}
+#lb .btn.on{background:var(--pri);color:#fff}
+#lbBody{flex:1;min-height:0;display:flex}
+#lbStage{flex:1;min-width:0;position:relative;overflow:hidden;touch-action:none;cursor:grab}
+#lbStage.cropmode{cursor:crosshair}
+#lbCanvas{position:absolute;left:50%;top:50%;background:#fff;box-shadow:0 12px 44px rgba(0,0,0,.55);transform-origin:center}
+#lbImg{position:absolute;display:block;max-width:none;user-select:none;-webkit-user-drag:none}
+#lbCrop{position:absolute;border:2px solid var(--pri);box-shadow:0 0 0 9999px rgba(0,0,0,.55);display:none;cursor:move}
+#lbCrop .h{position:absolute;width:16px;height:16px;margin:-9px;background:#fff;border:2px solid var(--pri);border-radius:50%;z-index:2}
+#lbPanel{width:248px;flex:none;background:#242426;border-left:1px solid rgba(255,255,255,.12);
+ padding:16px;overflow-y:auto;font-size:13.5px}
+#lbPanel h4{margin:14px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#98989f}
+#lbPanel h4:first-child{margin-top:0}
+#lbPanel label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:7px 0;color:#d1d1d6}
+#lbPanel input[type=range]{flex:1;accent-color:var(--pri)}
+#lbPanel input[type=number]{width:58px;padding:5px 7px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:#3a3a3c;color:#fff}
+#lbPanel .btn{width:100%;margin-top:8px}
+#lbHint{color:#98989f;font-size:12.5px;line-height:1.45}
+@media (max-width:760px){#lbPanel{width:196px}}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.6</div></div></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.7</div></div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -1709,7 +1758,7 @@ body:not(.dragging-pages):not(.marqueeing) .pg:hover{box-shadow:0 0 0 1px rgba(0
         <tr><td>Drag empty space</td><td>Select many pages at once (Shift/Ctrl+drag adds)</td>
             <td>Click empty space</td><td>Clear selection</td></tr>
         <tr><td><kbd>Esc</kbd></td><td>Cancel a drag / selection</td>
-            <td colspan="2" class="sub">Drag any page by its image or header — the page image follows your cursor and the dashed gap shows where it will land. Command box: <b>69&gt;1</b> sends page 69 to position 1.</td></tr>
+            <td colspan="2" class="sub">Click a page image to view the real full-size image and crop / add padding. Drag any page by its image or header — the page image follows your cursor and the dashed gap shows where it will land. Command box: <b>69&gt;1</b> sends page 69 to position 1.</td></tr>
         <tr><td colspan="4" class="sub"><b>Colours:</b> <span style="color:var(--pri);font-weight:700">blue ring</span> = selected &nbsp;·&nbsp; <span style="color:var(--pri);font-weight:700">dashed blue gap</span> = where the page will land &nbsp;·&nbsp; pale blue ring = search match &nbsp;·&nbsp; <span style="color:#248a3d;font-weight:700">brief green flash</span> = move/save done.</td></tr>
       </table>
     </div>
@@ -1734,6 +1783,45 @@ body:not(.dragging-pages):not(.marqueeing) .pg:hover{box-shadow:0 0 0 1px rgba(0
     <h3 id="updModalTitle">Installing update…</h3>
     <p id="updModalStage">Restarting PDF Maker in a moment.</p>
   </div>
+</div>
+<div id="lb" role="dialog" aria-label="Page image editor">
+ <div id="lbHead">
+  <button class="btn small" id="lbPrev" title="Previous page (←)">‹ Prev</button>
+  <div id="lbTitle"></div>
+  <button class="btn small" id="lbFit">Fit</button>
+  <button class="btn small" id="lb100">100%</button>
+  <button class="btn small" id="lbNext" title="Next page (→)">Next ›</button>
+  <button class="btn small" id="lbClose" title="Close (Esc)">✕ Close</button>
+ </div>
+ <div id="lbBody">
+  <div id="lbStage"><div id="lbCanvas"><img id="lbImg" alt="">
+    <div id="lbCrop"></div></div></div>
+  <div id="lbPanel">
+   <h4>Tool</h4>
+   <button class="btn small on" id="lbToolView">👁 View / zoom</button>
+   <button class="btn small" id="lbToolCrop">✂ Crop</button>
+   <button class="btn small" id="lbToolPad">▭ Padding</button>
+   <div id="lbCropCtl" style="display:none">
+    <h4>Crop</h4>
+    <p id="lbHint">Drag the blue box or its handles. Everything outside is cut from the PDF page.</p>
+    <button class="btn small" id="lbCropReset">Reset crop</button>
+   </div>
+   <div id="lbPadCtl" style="display:none">
+    <h4>White padding (%)</h4>
+    <label>All sides <input type="range" id="lbPadAll" min="0" max="30" value="0"><span id="lbPadAllV">0</span></label>
+    <label>Top <input type="number" id="lbPadT" min="0" max="50" value="0"></label>
+    <label>Right <input type="number" id="lbPadR" min="0" max="50" value="0"></label>
+    <label>Bottom <input type="number" id="lbPadB" min="0" max="50" value="0"></label>
+    <label>Left <input type="number" id="lbPadL" min="0" max="50" value="0"></label>
+    <button class="btn small" id="lbPadReset">Reset padding</button>
+   </div>
+   <h4>Apply</h4>
+   <p id="lbHint">Edits apply to the PDF only — your original image file is never changed.</p>
+   <button class="btn pri" id="lbApply">Apply edit</button>
+   <button class="btn" id="lbCancel">Cancel</button>
+   <button class="btn" id="lbRemove" style="display:none">Remove edit</button>
+  </div>
+ </div>
 </div>
 <div id="toasts"></div>
 <script>
@@ -1843,7 +1931,8 @@ const kvLines = (o, sep) => Object.keys(o).map(k => k + sep + (Array.isArray(o[k
 const S = {
   tab: "order", scroll: { order: 0, set: 0 },
   path: "", days: [], base: "", today: "", todayExists: false, todayChecked: [],
-  building: false, builtSet: new Set(), buildOrder: "",
+  building: false, builtSet: new Set(), buildOrder: "", buildEdits: "{}",
+  edits: {}, builtEdits: "{}",
   plan: [], planPath: "", pdf: null, items: [], loaded: "",
   zoom: 100, mode: "list", sel: -1, selSet: new Set(), anchor: -1,
   undo: [], redo: [], searchIdx: -1, dragging: false, marquee: false,
@@ -1894,7 +1983,7 @@ function setPath(p, refresh) {
   p = (p || "").trim();
   if (refresh && p !== S.path && S.building) { toast("Wait — a PDF is building", "warn", 2000); $("#dayPath").value = S.path; return; }
   if (refresh && p !== S.path && dirty() &&
-      !confirm("You reordered pages but haven't saved the PDF yet. Change folder and lose the reorder?")) {
+      !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Change folder and lose the reorder?")) {
     $("#dayPath").value = S.path; return;
   }
   S.path = p; $("#dayPath").value = p;
@@ -1941,7 +2030,7 @@ async function poll() {
         $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
         if (ev.ok) {
           S.builtSet.add(ev.pdf);
-          if (wasMine && ev.pdf === S.pdf) S.loaded = S.buildOrder;  // on-screen order is now the built PDF
+          if (wasMine && ev.pdf === S.pdf) { S.loaded = S.buildOrder; S.builtEdits = S.buildEdits; }
           toast("PDF saved ✓ " + ev.msg + " (" + ev.secs + "s)", "ok", 3500);
           if (wasMine && ev.pdf === S.pdf) flashPages(selectedIndices());
           loadDays();
@@ -2025,10 +2114,24 @@ setInterval(pollUpdate, 600);
 
 /* ---------- Reorder ---------- */
 const pageEls = new Map();  // rel -> element (built once per PDF, reused)
-function dirty() { return S.items.map(i => i.rel).join("\n") !== S.loaded; }
+function editsDirty() { return JSON.stringify(S.edits) !== S.builtEdits; }
+function dirty() { return S.items.map(i => i.rel).join("\n") !== S.loaded || editsDirty(); }
+function cleanEdit(e) {
+  if (!e) return null;
+  const crop = e.crop || [0,0,1,1], pad = e.pad || [0,0,0,0];
+  const full = crop[0]<=0.0001 && crop[1]<=0.0001 && crop[2]>=0.9999 && crop[3]>=0.9999;
+  if (full && pad.every(v => !v)) return null;
+  return { crop: crop.map(v=>Math.round(v*10000)/10000), pad: pad.map(v=>Math.round(v*10000)/10000) };
+}
 function imgUrl(rel, w, retry) {
-  return "/img?path=" + encodeURIComponent(S.path) + "&rel=" + encodeURIComponent(rel)
-       + "&w=" + (w || 1200) + (retry ? "&r=" + retry : "");
+  let u = "/img?path=" + encodeURIComponent(S.path) + "&rel=" + encodeURIComponent(rel)
+       + "&w=" + (w || (S.mode === "grid" ? 600 : 1200)) + (retry ? "&r=" + retry : "");
+  const ed = S.edits[rel];
+  if (ed) u += "&edit=" + encodeURIComponent(JSON.stringify(ed));
+  return u;
+}
+function fullImgUrl(rel) {
+  return "/img?path=" + encodeURIComponent(S.path) + "&rel=" + encodeURIComponent(rel) + "&full=1";
 }
 async function loadPlan() {
   if (S.planPath === S.path && S.plan.length && !dirty()) { renderPdfList(); return; }
@@ -2057,6 +2160,7 @@ async function loadPlan() {
     };
     pageEls.clear();
     S.plan = []; S.items = []; S.loaded = ""; S.planPath = ""; S.pdf = null;
+  S.edits = {}; S.builtEdits = "{}";
     updateBar(); return;
   }
   S.plan = r.pdfs || []; S.planPath = S.path;
@@ -2076,7 +2180,7 @@ function renderPdfList() {
   $$("#roPdfs .pdf-item").forEach(b => b.onclick = () => {
     if (b.dataset.n === S.pdf) return;
     if (S.building) { toast("Wait — a PDF is building", "warn", 2000); return; }
-    if (dirty() && !confirm("You reordered pages but haven't saved the PDF yet. Switch and lose the reorder?")) return;
+    if (dirty() && !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Switch and lose the reorder?")) return;
     S.pdf = b.dataset.n; persistUI(); renderPdfList(); selectPdf(S.pdf);
   });
   const t = $("#roTitle");
@@ -2084,6 +2188,7 @@ function renderPdfList() {
   t.title = S.pdf || "";
 }
 function selectPdf(name) {
+  S.edits = {}; S.builtEdits = "{}";
   const p = S.plan.find(x => x.name === name);
   S.items = p ? p.images.slice() : [];
   S.loaded = S.items.map(i => i.rel).join("\n");
@@ -2105,6 +2210,7 @@ function buildPages() {
       <div class="pg-head" title="Drag to move · Ctrl/Shift+click or drag empty space to multi-select">
         <span class="pg-num"></span>
         <span class="pg-name" title="${esc(it.file)}">${esc(it.file)}<br><span class="src">${esc(it.source)}</span></span>
+        <span class="edited-badge" title="Crop/padding edit — applies to the PDF">Edited</span>
         <span class="pg-act">
           <button class="btn" data-a="top" title="Send to top (T)">⤒</button>
           <button class="btn" data-a="up" title="Move up (↑)">▲</button>
@@ -2115,7 +2221,7 @@ function buildPages() {
       </div>
       <div class="pg-imgwrap">
         <div class="pg-skel">Loading page…</div>
-        <img class="pg-img" alt="${esc(it.file)}" draggable="false" decoding="async">
+        <img class="pg-img" alt="${esc(it.file)}" draggable="false" decoding="async" loading="lazy" fetchpriority="low" title="Click to view real image / crop / padding">
         <div class="pg-hitbox" aria-hidden="true"></div>
       </div>`;
     pageEls.set(it.rel, pg);
@@ -2134,6 +2240,7 @@ function syncDom() {
     if (!pg) return;
     wrap.appendChild(pg);  // re-append in order; nodes/images preserved
     pg.dataset.i = i;
+    pg.classList.toggle("edited", !!S.edits[it.rel]);
     $(".pg-num", pg).textContent = "Page " + (i + 1);
   });
   scroller.scrollTop = keep;
@@ -2151,7 +2258,7 @@ function paintSelection(hitSet) {
 function updateBar() {
   $("#roCount").textContent = S.pdf ? S.items.length + " pages" +
     (S.selSet.size ? " · " + S.selSet.size + " selected" : "") : "";
-  $("#roDirty").textContent = S.building ? "● Building…" : dirty() ? "● Reordered — not built yet"
+  $("#roDirty").textContent = S.building ? "● Building…" : dirty() ? (editsDirty() ? "● Edited — not built yet" : "● Reordered — not built yet")
     : (S.pdf && S.builtSet.has(S.pdf) ? "✓ PDF built" : "");
   $("#roSave").disabled = !S.pdf || S.building;
   if (S.tab === "order") $("#sidePrimary").disabled = !S.pdf || S.building;
@@ -2204,21 +2311,39 @@ function hitboxRect(pg) {
 /* image loading: binary /img, eager first pages, IO on the visible card
    with the viewer as root, fallback timer, error + retry (never infinite) */
 let imgObserver = null;
-function loadImg(pg) {
+const imgQueue = []; let imgActive = 0;
+function loadImg(pg, front) {
   const img = $(".pg-img", pg);
-  if (!img || img.dataset.state === "loading" || img.dataset.state === "done") return;
+  if (!img || img.dataset.state === "loading" || img.dataset.state === "done"
+      || img.dataset.state === "queued") return;
+  if (imgActive >= 4) { img.dataset.state = "queued";
+    front ? imgQueue.unshift(pg) : imgQueue.push(pg); return; }
+  startLoadImg(pg);
+}
+function pumpImgQueue() {
+  while (imgActive < 4 && imgQueue.length) {
+    const pg = imgQueue.shift(), img = $(".pg-img", pg);
+    if (!img || img.dataset.state !== "queued") continue;
+    startLoadImg(pg);
+  }
+}
+function startLoadImg(pg) {
+  const img = $(".pg-img", pg);
+  imgActive++;
   img.dataset.state = "loading";
   const rel = pg.dataset.rel;
   let tries = 0;
   const attempt = () => {
     img.onload = () => {
+      imgActive--; pumpImgQueue();
       img.dataset.state = "done"; img.classList.add("loaded"); sizeHitbox(pg);
       const sk = $(".pg-skel", pg); if (sk) sk.remove();
       const er = $(".pg-err", pg); if (er) er.remove();
     };
     img.onerror = () => {
       tries++;
-      if (tries < 2) { setTimeout(() => { img.src = imgUrl(rel, 1200, tries); }, 600); return; }
+      if (tries < 2) { setTimeout(() => { img.src = imgUrl(rel, 0, tries); }, 600); return; }
+      imgActive--; pumpImgQueue();
       img.dataset.state = "error";
       const sk = $(".pg-skel", pg); if (sk) sk.remove();
       if (!$(".pg-err", pg)) {
@@ -2232,7 +2357,7 @@ function loadImg(pg) {
         $(".pg-imgwrap", pg).appendChild(er);
       }
     };
-    img.src = imgUrl(rel, 1200, tries || 0);
+    img.src = imgUrl(rel, 0, tries || 0);
   };
   attempt();
 }
@@ -2240,18 +2365,18 @@ function observeImages() {
   if (imgObserver) imgObserver.disconnect();
   const pages = $$(".pg", $("#roPages"));
   if (!pages.length) return;
-  pages.slice(0, S.mode === "grid" ? 12 : 3).forEach(loadImg);
+  pages.slice(0, S.mode === "grid" ? 8 : 2).forEach(pg => loadImg(pg));
   if ("IntersectionObserver" in window) {
     imgObserver = new IntersectionObserver(es => es.forEach(en => {
       if (en.isIntersecting) { imgObserver.unobserve(en.target); loadImg(en.target); }
-    }), { root: $("#roScroll"), rootMargin: "900px" });
+    }), { root: $("#roScroll"), rootMargin: "600px" });
     pages.forEach(pg => imgObserver.observe(pg));
   } else pages.forEach(loadImg);
   setTimeout(() => {
     const vr = $("#roScroll").getBoundingClientRect();
     pages.forEach(pg => {
       const r = pg.getBoundingClientRect();
-      if (r.top < vr.bottom + 900 && r.bottom > vr.top - 900) loadImg(pg);
+      if (r.top < vr.bottom + 600 && r.bottom > vr.top - 600) loadImg(pg);
     });
   }, 1500);
 }
@@ -2259,7 +2384,7 @@ function observeImages() {
 function commit(newItems, opts) {
   opts = opts || {};
   if (newItems.map(i => i.rel).join("\n") === S.items.map(i => i.rel).join("\n")) return false;
-  S.undo.push(S.items.map(i => i.rel));
+  S.undo.push({ type: "order", rels: S.items.map(i => i.rel) });
   if (S.undo.length > 100) S.undo.shift();
   S.redo = [];
   S.items = newItems;
@@ -2277,8 +2402,25 @@ function restoreSnapshot(rels) {
   S.selSet = new Set(S.sel >= 0 ? [S.sel] : []);
   syncDom();
 }
-function undo() { if (S.undo.length) { S.redo.push(S.items.map(i => i.rel)); restoreSnapshot(S.undo.pop()); toast("Undone", "", 1200); } }
-function redo() { if (S.redo.length) { S.undo.push(S.items.map(i => i.rel)); restoreSnapshot(S.redo.pop()); toast("Redone", "", 1200); } }
+function applyEditState(rel, edit) {
+  if (edit) S.edits[rel] = edit; else delete S.edits[rel];
+  const pg = pageEls.get(rel);
+  if (pg) { const img = $(".pg-img", pg);
+    if (img) { img.dataset.state = ""; img.classList.remove("loaded"); loadImg(pg, true); } }
+  syncDom();
+}
+function undo() {
+  const e = S.undo.pop(); if (!e) return;
+  if (e.type === "edit") { S.redo.push(e); applyEditState(e.rel, e.prev); }
+  else { S.redo.push({ type: "order", rels: S.items.map(i => i.rel) }); restoreSnapshot(e.rels); }
+  toast("Undone", "", 1200); updateBar();
+}
+function redo() {
+  const e = S.redo.pop(); if (!e) return;
+  if (e.type === "edit") { S.undo.push(e); applyEditState(e.rel, e.next); }
+  else { S.undo.push({ type: "order", rels: S.items.map(i => i.rel) }); restoreSnapshot(e.rels); }
+  toast("Redone", "", 1200); updateBar();
+}
 function selectedIndices() {
   return S.selSet.size ? [...S.selSet].sort((a, b) => a - b) : (S.sel >= 0 ? [S.sel] : []);
 }
@@ -2327,12 +2469,13 @@ function wirePage(pg, it) {
   pg.addEventListener("click", ev => {
     if (pg.dataset.justDragged) { delete pg.dataset.justDragged; return; }
     if (ev.target.closest("button,input")) return;
-    select(idxOfRel(it.rel), ev);
+    const i = idxOfRel(it.rel);
+    select(i, ev);
     pg.focus({ preventScroll: true });
-  });
-  pg.addEventListener("dblclick", ev => {
-    if (ev.target.closest("button,input")) return;
-    setMode(S.mode === "list" ? "grid" : "list");
+    /* Plain click on the image = open real full-res image + editor.
+       Modifier clicks only select; drags set justDragged above. */
+    if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.target.closest(".pg-imgwrap"))
+      openLightbox(i);
   });
   $$(".pg-act .btn", pg).forEach(b => b.onclick = ev => {
     ev.stopPropagation();
@@ -2520,7 +2663,12 @@ function startMarquee(e) {
   const startCX = e.clientX + scroller.scrollLeft;
   const startCY = e.clientY + scroller.scrollTop;
   let lastX = e.clientX, lastY = e.clientY;
-  let active = false, cancelled = false, raf = 0, box = null;
+  let active = false, cancelled = false, raf = 0, box = null, frozenRects = [], paintRaf = 0;
+  function contentBox() {
+    const x2 = lastX + scroller.scrollLeft, y2 = lastY + scroller.scrollTop;
+    return { left: Math.min(startCX, x2), top: Math.min(startCY, y2),
+             width: Math.abs(x2 - startCX), height: Math.abs(y2 - startCY) };
+  }
   function boxRect() {
     const x2 = lastX + scroller.scrollLeft, y2 = lastY + scroller.scrollTop;
     return { left: Math.min(startCX, x2) - scroller.scrollLeft,
@@ -2532,8 +2680,7 @@ function startMarquee(e) {
     const b = boxRect();
     box.style.left = b.left + "px"; box.style.top = b.top + "px";
     box.style.width = b.width + "px"; box.style.height = b.height + "px";
-    const rects = S.items.map(it => hitboxRect(pageEls.get(it.rel)));
-    const hit = new Set(marqueeIndices(rects, b));
+    const hit = new Set(marqueeIndices(frozenRects, contentBox()));
     S.selSet = new Set([...baseSel, ...hit]);
     if (!additive) S.selSet = hit;
     S.sel = S.selSet.size ? Math.min(...S.selSet) : -1;
@@ -2552,6 +2699,9 @@ function startMarquee(e) {
   }
   function activate() {
     active = true; S.marquee = true;
+    frozenRects = S.items.map(it => { const r = hitboxRect(pageEls.get(it.rel));
+      return { left: r.left + scroller.scrollLeft, top: r.top + scroller.scrollTop,
+               width: r.width, height: r.height }; });
     box = document.createElement("div"); box.id = "marquee";
     document.body.appendChild(box);
     document.body.classList.add("marqueeing");
@@ -2579,7 +2729,8 @@ function startMarquee(e) {
                      ev.clientY + scroller.scrollTop - startCY) < 5) return;
       activate();
     }
-    ev.preventDefault(); paint();
+    ev.preventDefault();
+    if (!paintRaf) paintRaf = requestAnimationFrame(() => { paintRaf = 0; if (active) paint(); });
   }
   function onUp() {
     const wasActive = active;
@@ -2683,10 +2834,12 @@ async function savePdf() {
   if (!S.pdf || S.building) return;
   S.building = true;
   S.buildOrder = S.items.map(i => i.rel).join("\n");
+  S.buildEdits = JSON.stringify(S.edits);
   $("#roSave").textContent = "Building…";
   $("#sidePrimary").textContent = "Building…";
   updateBar();
-  const r = await api("pdf_build_one", { path: S.path, name: S.pdf, order: S.items.map(i => i.rel) });
+  const r = await api("pdf_build_one", { path: S.path, name: S.pdf,
+    order: S.items.map(i => i.rel), edits: S.edits });
   if (!r.ok) {
     S.building = false;
     $("#roSave").textContent = "💾 Save PDF";
@@ -2713,6 +2866,7 @@ $("#roOpen").onclick = async () => {
 $("#roZoom").onchange = () => { S.zoom = +$("#roZoom").value; persistUI(); applyMode(); };
 /* keyboard shortcuts: never fire while typing, never hijack Ctrl+T etc. */
 document.addEventListener("keydown", e => {
+  if (LB.open) return;  // lightbox has its own keys
   if (S.tab !== "order" || S.dragging || S.marquee) return;
   const ae = document.activeElement;
   const inField = ae && (/INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable);
@@ -2744,6 +2898,204 @@ document.addEventListener("keydown", e => {
   if (handled) e.preventDefault();
 });
 
+
+/* ---- lightbox: click a page image -> REAL full-resolution original,
+   zoom/pan, prev/next, crop + white-padding editor. Edits are session
+   state applied at PDF build; originals are never modified. ---- */
+const LB = { open:false, idx:-1, rel:"", tool:"view", crop:[0,0,1,1],
+  pad:[0,0,0,0], natW:0, natH:0, scale:1, fit:1, tx:0, ty:0, drag:null };
+function lbWorkingEdit() { return cleanEdit({ crop: LB.crop, pad: LB.pad }); }
+function lbChanged() {
+  return JSON.stringify(lbWorkingEdit()) !== JSON.stringify(S.edits[LB.rel] || null);
+}
+function openLightbox(i) {
+  if (i < 0 || i >= S.items.length) return;
+  LB.open = true; LB.idx = i; LB.rel = S.items[i].rel;
+  const ed = S.edits[LB.rel];
+  LB.crop = ed ? ed.crop.slice() : [0,0,1,1];
+  LB.pad = ed ? ed.pad.slice() : [0,0,0,0];
+  LB.tool = "view"; LB.scale = 1; LB.tx = 0; LB.ty = 0; LB.natW = 0;
+  $("#lb").classList.add("open");
+  const it = S.items[i];
+  $("#lbTitle").innerHTML = "Page " + (i+1) + " of " + S.items.length + " · " +
+    esc(it.file) + ' <span class="src">' + esc(it.source) + " · real image</span>";
+  $("#lbRemove").style.display = ed ? "" : "none";
+  lbSyncPanel();
+  const img = $("#lbImg");
+  img.onload = () => { LB.natW = img.naturalWidth; LB.natH = img.naturalHeight; lbLayout(); };
+  img.src = fullImgUrl(LB.rel);
+  lbLayout();
+}
+function closeLightbox(force) {
+  if (!force && lbChanged() &&
+      !confirm("Discard unapplied crop/padding changes?")) return false;
+  LB.open = false; $("#lb").classList.remove("open");
+  $("#lbImg").src = "";
+  return true;
+}
+function lbSetTool(t) {
+  LB.tool = t; LB.scale = 1; LB.tx = 0; LB.ty = 0;
+  lbSyncPanel(); lbLayout();
+}
+function lbSyncPanel() {
+  [["#lbToolView","view"],["#lbToolCrop","crop"],["#lbToolPad","pad"]]
+    .forEach(([id,t]) => $(id).classList.toggle("on", LB.tool === t));
+  $("#lbCropCtl").style.display = LB.tool === "crop" ? "" : "none";
+  $("#lbPadCtl").style.display = LB.tool === "pad" ? "" : "none";
+  $("#lbStage").classList.toggle("cropmode", LB.tool === "crop");
+  const pct = v => Math.round(v * 100);
+  $("#lbPadT").value = pct(LB.pad[0]); $("#lbPadR").value = pct(LB.pad[1]);
+  $("#lbPadB").value = pct(LB.pad[2]); $("#lbPadL").value = pct(LB.pad[3]);
+  const all = LB.pad.every(v => v === LB.pad[0]) ? pct(LB.pad[0]) : 0;
+  $("#lbPadAll").value = Math.min(30, all); $("#lbPadAllV").textContent = all;
+}
+/* Layout: canvas = cropped image + white padding (pad tool/view), or
+   full image with crop overlay (crop tool). Fit into stage, then
+   user scale/pan transform on top. */
+function lbLayout() {
+  const stage = $("#lbStage"), canvas = $("#lbCanvas"),
+        img = $("#lbImg"), cropEl = $("#lbCrop");
+  if (!LB.natW) { canvas.style.width = "320px"; canvas.style.height = "240px"; return; }
+  const sw = stage.clientWidth - 48, sh = stage.clientHeight - 48;
+  const cropMode = LB.tool === "crop";
+  const cw = cropMode ? 1 : (LB.crop[2] - LB.crop[0]);
+  const ch = cropMode ? 1 : (LB.crop[3] - LB.crop[1]);
+  const padL = cropMode ? 0 : LB.pad[3], padR = cropMode ? 0 : LB.pad[1];
+  const padT = cropMode ? 0 : LB.pad[0], padB = cropMode ? 0 : LB.pad[2];
+  const aspect = (LB.natW * cw * (1 + padL + padR)) / (LB.natH * ch * (1 + padT + padB));
+  let W = sw, H = W / aspect;
+  if (H > sh) { H = sh; W = H * aspect; }
+  LB.fit = W / (LB.natW * cw * (1 + padL + padR));  // display px per real px
+  canvas.style.width = W + "px"; canvas.style.height = H + "px";
+  canvas.style.marginLeft = (-W/2) + "px"; canvas.style.marginTop = (-H/2) + "px";
+  canvas.style.transform = `translate(${LB.tx}px,${LB.ty}px) scale(${LB.scale})`;
+  const innerW = W / (1 + padL + padR), innerH = H / (1 + padT + padB);
+  const ix = padL * innerW, iy = padT * innerH;
+  if (cropMode) {
+    img.style.left = "0px"; img.style.top = "0px";
+    img.style.width = W + "px"; img.style.height = H + "px";
+    cropEl.style.display = "block";
+    cropEl.style.left = (LB.crop[0]*W) + "px"; cropEl.style.top = (LB.crop[1]*H) + "px";
+    cropEl.style.width = ((LB.crop[2]-LB.crop[0])*W) + "px";
+    cropEl.style.height = ((LB.crop[3]-LB.crop[1])*H) + "px";
+    if (!cropEl.children.length)
+      ["nw","n","ne","e","se","s","sw","w"].forEach(h => {
+        const d = document.createElement("div"); d.className = "h"; d.dataset.h = h;
+        cropEl.appendChild(d);
+      });
+    const pos = { nw:[0,0], n:[.5,0], ne:[1,0], e:[1,.5],
+                  se:[1,1], s:[.5,1], sw:[0,1], w:[0,.5] };
+    $$(".h", cropEl).forEach(d => { const [fx,fy] = pos[d.dataset.h];
+      d.style.left = (fx*100)+"%"; d.style.top = (fy*100)+"%";
+      d.style.cursor = d.dataset.h + "-resize"; });
+  } else {
+    cropEl.style.display = "none";
+    img.style.width = (innerW / cw) + "px"; img.style.height = (innerH / ch) + "px";
+    img.style.left = (ix - LB.crop[0] * innerW / cw) + "px";
+    img.style.top = (iy - LB.crop[1] * innerH / ch) + "px";
+    canvas.style.overflow = "hidden";
+  }
+  if (cropMode) canvas.style.overflow = "visible";
+}
+function lbApply() {
+  const next = lbWorkingEdit(), prev = S.edits[LB.rel] || null;
+  if (JSON.stringify(next) === JSON.stringify(prev)) { closeLightbox(true); return; }
+  S.undo.push({ type: "edit", rel: LB.rel, prev, next }); S.redo = [];
+  applyEditState(LB.rel, next);
+  toast(next ? "Edit applied — Save PDF to build it in (undoable)" : "Edit removed", "ok", 2200);
+  closeLightbox(true); updateBar();
+}
+$("#lbApply").onclick = lbApply;
+$("#lbCancel").onclick = () => closeLightbox(false);
+$("#lbClose").onclick = () => closeLightbox(false);
+$("#lbRemove").onclick = () => { LB.crop = [0,0,1,1]; LB.pad = [0,0,0,0]; lbApply(); };
+$("#lbToolView").onclick = () => lbSetTool("view");
+$("#lbToolCrop").onclick = () => lbSetTool("crop");
+$("#lbToolPad").onclick = () => lbSetTool("pad");
+$("#lbCropReset").onclick = () => { LB.crop = [0,0,1,1]; lbLayout(); };
+$("#lbPadReset").onclick = () => { LB.pad = [0,0,0,0]; lbSyncPanel(); lbLayout(); };
+$("#lbFit").onclick = () => { LB.scale = 1; LB.tx = 0; LB.ty = 0; lbLayout(); };
+$("#lb100").onclick = () => { if (LB.fit) LB.scale = 1 / LB.fit; lbLayout(); };
+function lbNav(d) {
+  const n = LB.idx + d;
+  if (n < 0 || n >= S.items.length) return;
+  if (lbChanged() && !confirm("Discard unapplied crop/padding changes?")) return;
+  select(n); openLightbox(n);
+}
+$("#lbPrev").onclick = () => lbNav(-1);
+$("#lbNext").onclick = () => lbNav(1);
+$("#lbPadAll").oninput = e => {
+  const v = +e.target.value / 100;
+  LB.pad = [v, v, v, v]; $("#lbPadAllV").textContent = e.target.value;
+  lbSyncPanel(); lbLayout();
+};
+[["#lbPadT",0],["#lbPadR",1],["#lbPadB",2],["#lbPadL",3]].forEach(([id,k]) => {
+  $(id).oninput = e => {
+    LB.pad[k] = Math.max(0, Math.min(50, +e.target.value || 0)) / 100;
+    lbLayout();
+  };
+});
+$("#lbStage").addEventListener("wheel", e => {
+  e.preventDefault();
+  LB.scale = Math.max(0.2, Math.min(12, LB.scale * (e.deltaY < 0 ? 1.15 : 1/1.15)));
+  lbLayout();
+}, { passive: false });
+$("#lbStage").addEventListener("dblclick", () => {
+  LB.scale = LB.scale > 1.05 ? 1 : (LB.fit ? 1 / LB.fit : 2);
+  LB.tx = 0; LB.ty = 0; lbLayout();
+});
+$("#lbStage").addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  const canvas = $("#lbCanvas"), r = canvas.getBoundingClientRect();
+  if (LB.tool === "crop") {
+    const h = e.target.dataset && e.target.dataset.h;
+    const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    const inside = fx > LB.crop[0] && fx < LB.crop[2] && fy > LB.crop[1] && fy < LB.crop[3];
+    LB.drag = { kind: h ? "handle" : (inside ? "move" : "new"), h,
+                sx: fx, sy: fy, crop: LB.crop.slice() };
+    if (!h && !inside) LB.crop = [fx, fy, fx, fy];
+  } else {
+    LB.drag = { kind: "pan", sx: e.clientX, sy: e.clientY, tx: LB.tx, ty: LB.ty };
+  }
+  e.preventDefault();
+});
+document.addEventListener("pointermove", e => {
+  if (!LB.open || !LB.drag) return;
+  const d = LB.drag;
+  if (d.kind === "pan") {
+    LB.tx = d.tx + e.clientX - d.sx; LB.ty = d.ty + e.clientY - d.sy;
+    lbLayout(); return;
+  }
+  const r = $("#lbCanvas").getBoundingClientRect();
+  const fx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  const fy = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+  let [x0,y0,x1,y1] = d.crop;
+  if (d.kind === "new") {
+    x0 = Math.min(d.sx, fx); x1 = Math.max(d.sx, fx);
+    y0 = Math.min(d.sy, fy); y1 = Math.max(d.sy, fy);
+  } else if (d.kind === "move") {
+    const w = x1-x0, h = y1-y0;
+    x0 = Math.max(0, Math.min(1-w, x0 + fx - d.sx));
+    y0 = Math.max(0, Math.min(1-h, y0 + fy - d.sy));
+    x1 = x0 + w; y1 = y0 + h;
+  } else {
+    if (d.h.includes("w")) x0 = Math.min(fx, x1 - 0.02);
+    if (d.h.includes("e")) x1 = Math.max(fx, x0 + 0.02);
+    if (d.h.includes("n")) y0 = Math.min(fy, y1 - 0.02);
+    if (d.h.includes("s")) y1 = Math.max(fy, y0 + 0.02);
+  }
+  LB.crop = [x0,y0,x1,y1]; lbLayout();
+});
+document.addEventListener("pointerup", () => { LB.drag = null; });
+document.addEventListener("keydown", e => {
+  if (!LB.open) return;
+  if (e.key === "Escape") { e.preventDefault(); closeLightbox(false); }
+  else if (e.key === "ArrowLeft") lbNav(-1);
+  else if (e.key === "ArrowRight") lbNav(1);
+  else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) lbApply();
+});
+window.addEventListener("resize", () => { if (LB.open) lbLayout(); });
+
 /* ---------- Settings: grouped inset lists, loaded once ---------- */
 async function loadSettings(force) {
   if (S.settingsLoaded && !force) return;
@@ -2772,8 +3124,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.6 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.6")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.7 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.7")}</p>
       <button class="btn small" id="cUpd">Check for updates</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
    </div>
@@ -2809,7 +3161,7 @@ async function loadSettings(force) {
 
 /* ---------- quit + startup ---------- */
 $("#quitBtn").onclick = async () => {
-  if (dirty() && !confirm("You reordered pages but haven't saved the PDF yet. Quit anyway?")) return;
+  if (dirty() && !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Quit anyway?")) return;
   if (!confirm("Close PDF Maker?")) return;
   try { await fetch("/api/pdf_quit", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" }); } catch (_) {}
   document.body.innerHTML = "<div style='padding:48px;font-family:-apple-system,'Segoe UI',sans-serif'><h2>PDF Maker closed.</h2><p>You can close this window.</p></div>";
@@ -2872,8 +3224,28 @@ class Handler(BaseHTTPRequestHandler):
         if not full or not full.lower().endswith(IMAGE_EXTS) or not os.path.isfile(full):
             self._json({"ok": False, "error": "Image not found in that folder."}, 404)
             return
+        if q.get("full", ["0"])[0] == "1":
+            # Real full-resolution original, on demand (lightbox only).
+            try:
+                with open(full, "rb") as fh:
+                    data = fh.read()
+            except OSError as e:
+                self._json({"ok": False, "error": f"Could not read image: {e}"}, 500)
+                return
+            mime = "image/png" if full.lower().endswith(".png") else "image/jpeg"
+            self._send(200, data, mime, {"Cache-Control": "private, max-age=3600"})
+            return
+        edit = None
+        if q.get("edit", [""])[0]:
+            try:
+                edit = normalize_edit(json.loads(q["edit"][0]))
+            except Exception:
+                edit = None
+            if edit is None:
+                self._json({"ok": False, "error": "Bad edit."}, 400)
+                return
         try:
-            data, key = make_preview(full, width)
+            data, key = make_preview(full, width, edit)
         except Exception as e:
             logging.exception("img preview")
             self._json({"ok": False, "error": f"Could not read image: {e}"}, 500)
