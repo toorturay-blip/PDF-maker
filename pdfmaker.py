@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.4"
+VERSION = "1.2.5"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -535,7 +535,7 @@ def _prune_preview_cache(limit=3000):
 # anything. URLs are hardcoded to the one repo; HTTPS only.
 # ---------------------------------------------------------------------------
 def parse_version(text):
-    """'1.2.4' -> (1, 2, 4); anything else -> None."""
+    """'1.2.5' -> (1, 2, 5); anything else -> None."""
     m = re.fullmatch(r"\s*v?(\d+)\.(\d+)\.(\d+)\s*", str(text or ""))
     return tuple(int(g) for g in m.groups()) if m else None
 
@@ -602,59 +602,233 @@ def _bat_set(name, value):
     return f'set "{name}={str(value).replace("%", "%%")}"'
 
 
-def make_updater_script(pid, target_exe, new_exe, args=()):
-    """Batch script: wait for pid to exit, back up, swap, relaunch, clean
-    up (including itself). On swap failure the backup is restored."""
-    arg_str = "".join(' "' + str(a).replace('"', "") + '"' for a in args)
+def _parent_pid():
+    """Parent process id. In a PyInstaller one-file build the visible app
+    is a child of the bootloader process, and the bootloader keeps the
+    EXE file locked until it exits too — the updater must wait for BOTH
+    pids (waiting only for the app child was why the swap/relaunch raced
+    and the updated app sometimes never reopened)."""
+    try:
+        ppid = os.getppid()
+        if ppid and ppid != os.getpid():
+            return int(ppid)
+    except Exception:
+        pass
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class PROCESSENTRY32W(ctypes.Structure):
+                _fields_ = [("dwSize", wintypes.DWORD),
+                            ("cntUsage", wintypes.DWORD),
+                            ("th32ProcessID", wintypes.DWORD),
+                            ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+                            ("th32ModuleID", wintypes.DWORD),
+                            ("cntThreads", wintypes.DWORD),
+                            ("th32ParentProcessID", wintypes.DWORD),
+                            ("pcPriClassBase", ctypes.c_long),
+                            ("dwFlags", wintypes.DWORD),
+                            ("szExeFile", wintypes.WCHAR * 260)]
+
+            k32 = ctypes.windll.kernel32
+            snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+            if snap and snap != -1:
+                try:
+                    entry = PROCESSENTRY32W()
+                    entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+                    me = os.getpid()
+                    ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+                    while ok:
+                        if entry.th32ProcessID == me:
+                            return int(entry.th32ParentProcessID) or None
+                        ok = k32.Process32NextW(snap, ctypes.byref(entry))
+                finally:
+                    k32.CloseHandle(snap)
+        except Exception:
+            pass
+    return None
+
+
+def _updater_pids():
+    pids = [os.getpid()]
+    ppid = _parent_pid()
+    if ppid and ppid not in pids:
+        pids.append(ppid)
+    return pids
+
+
+def update_log_path():
+    return os.path.join(tempfile.gettempdir(), "pdfmaker-update.log")
+
+
+def _ps_quote(value):
+    """Single-quote a string for PowerShell ('' escapes a quote)."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def make_updater_powershell(pids, target_exe, new_exe, args=(), log_path=None):
+    """PowerShell updater: wait for app+bootloader pids AND for the EXE
+    file to unlock, swap with backup, relaunch with the correct working
+    directory, verify the new process stays alive (retry 3x), roll back
+    to the backup if the new build will not start, and log everything
+    to %TEMP%\\pdfmaker-update.log. Paths are absolute + quoted, so
+    spaces in the install folder are fine."""
+    log_path = log_path or update_log_path()
+    pid_list = ",".join(str(int(x)) for x in pids if int(x) > 0) or "0"
+    arg_list = ",".join(_ps_quote(a) for a in args)
     lines = [
-        "@echo off",
-        "setlocal",
-        _bat_set("PID", pid),
-        _bat_set("TARGET", target_exe),
-        _bat_set("NEW", new_exe),
-        'set "BAK=%TARGET%.bak"',
-        "set /a tries=0",
-        ":wait",
-        'tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL',
-        "if errorlevel 1 goto replace",
-        "set /a tries+=1",
-        "if %tries% GEQ 120 goto abort",
+        "$ErrorActionPreference = 'Continue'",
+        f"$Pids = @({pid_list})",
+        f"$Target = {_ps_quote(target_exe)}",
+        f"$New = {_ps_quote(new_exe)}",
+        f"$Log = {_ps_quote(log_path)}",
+        "$Bak = $Target + '.bak'",
+        "$WorkDir = Split-Path -Parent $Target",
+        f"$AppArgs = @({arg_list})",
+        "function Log($m) { try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) } catch {} }",
+        "Log ('updater started; waiting for pids ' + ($Pids -join ','))",
+        "# 1) Wait for the app AND the PyInstaller bootloader to exit.",
+        "$deadline = (Get-Date).AddSeconds(120)",
+        "while ((Get-Date) -lt $deadline) {",
+        "  $alive = @($Pids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })",
+        "  if ($alive.Count -eq 0) { break }",
+        "  Start-Sleep -Milliseconds 400",
+        "}",
+        "Log 'old process(es) exited (or wait timed out)'",
+        "# 2) Wait until the EXE file itself is unlocked (retry-open).",
+        "function Test-Unlocked($path) {",
+        "  if (-not (Test-Path -LiteralPath $path)) { return $true }",
+        "  try { $fs = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None'); $fs.Close(); return $true }",
+        "  catch { return $false }",
+        "}",
+        "$deadline = (Get-Date).AddSeconds(120)",
+        "while (-not (Test-Unlocked $Target) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 400 }",
+        "Log ('target unlocked: ' + (Test-Unlocked $Target))",
+        "# 3) Swap with backup, retrying the moves while locks clear.",
+        "$swapped = $false",
+        "for ($i = 0; $i -lt 60 -and -not $swapped; $i++) {",
+        "  try {",
+        "    if (Test-Path -LiteralPath $Bak) { Remove-Item -LiteralPath $Bak -Force -ErrorAction Stop }",
+        "    Move-Item -LiteralPath $Target -Destination $Bak -Force -ErrorAction Stop",
+        "    try {",
+        "      Move-Item -LiteralPath $New -Destination $Target -Force -ErrorAction Stop",
+        "      $swapped = $true",
+        "    } catch {",
+        "      Log ('move new failed: ' + $_.Exception.Message)",
+        "      Move-Item -LiteralPath $Bak -Destination $Target -Force -ErrorAction SilentlyContinue",
+        "      Start-Sleep -Milliseconds 500",
+        "    }",
+        "  } catch { Log ('swap attempt failed: ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 }",
+        "}",
+        "Log ('swapped: ' + $swapped)",
+        "# 4) Relaunch + verify the process stays alive; retry up to 3 times.",
+        "function Start-App {",
+        "  for ($try = 1; $try -le 3; $try++) {",
+        "    try {",
+        "      if ($AppArgs.Count -gt 0) { $proc = Start-Process -FilePath $Target -ArgumentList $AppArgs -WorkingDirectory $WorkDir -PassThru }",
+        "      else { $proc = Start-Process -FilePath $Target -WorkingDirectory $WorkDir -PassThru }",
+        "      Start-Sleep -Seconds 4",
+        "      if ($proc -and -not $proc.HasExited) { Log ('relaunched ok, pid ' + $proc.Id + ' (try ' + $try + ')'); return $true }",
+        "      Log ('relaunch try ' + $try + ' exited immediately')",
+        "    } catch { Log ('relaunch try ' + $try + ' failed: ' + $_.Exception.Message) }",
+        "    Start-Sleep -Seconds 2",
+        "  }",
+        "  return $false",
+        "}",
+        "$started = $false",
+        "if ($swapped) { $started = Start-App }",
+        "if ($swapped -and -not $started -and (Test-Path -LiteralPath $Bak)) {",
+        "  Log 'new build would not start - rolling back to backup'",
+        "  try {",
+        "    Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue",
+        "    Move-Item -LiteralPath $Bak -Destination $Target -Force -ErrorAction Stop",
+        "    $started = Start-App",
+        "  } catch { Log ('rollback failed: ' + $_.Exception.Message) }",
+        "}",
+        "if (-not $swapped) { $started = Start-App }  # at least reopen the old app",
+        "if ($started -and (Test-Path -LiteralPath $Bak)) { Remove-Item -LiteralPath $Bak -Force -ErrorAction SilentlyContinue }",
+        "if (Test-Path -LiteralPath $New) { Remove-Item -LiteralPath $New -Force -ErrorAction SilentlyContinue }",
+        "Log ('updater finished; app running: ' + $started)",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def make_updater_script(pid, target_exe, new_exe, args=()):
+    """Batch fallback (only if PowerShell cannot start): wait for the
+    pid, retry the swap until the EXE unlocks, relaunch from its own
+    folder, log to %TEMP%\\pdfmaker-update.log."""
+    if isinstance(pid, (list, tuple)):
+        pids = [int(x) for x in pid]
+    else:
+        pids = [int(pid)]
+    arg_str = "".join(' "' + str(a).replace('"', "") + '"' for a in args)
+    lines = ["@echo off", "setlocal",
+             _bat_set("TARGET", target_exe), _bat_set("NEW", new_exe),
+             _bat_set("LOG", update_log_path()),
+             'set "BAK=%TARGET%.bak"',
+             'echo %DATE% %TIME% batch updater started >> "%LOG%"']
+    for i, one in enumerate(pids):
+        lines += [f"set /a tries{i}=0", f":wait{i}",
+                  f'tasklist /FI "PID eq {one}" 2>NUL | findstr /R /C:" {one} " >NUL',
+                  f"if errorlevel 1 goto done{i}",
+                  f"set /a tries{i}+=1",
+                  f"if %tries{i}% GEQ 300 goto done{i}",
+                  "ping -n 2 127.0.0.1 >NUL", f"goto wait{i}", f":done{i}"]
+    lines += [
+        "set /a swap=0", ":swap",
+        'move /Y "%TARGET%" "%BAK%" >NUL 2>&1',
+        "if errorlevel 1 goto swapwait",
+        'move /Y "%NEW%" "%TARGET%" >NUL 2>&1',
+        "if not errorlevel 1 goto launch",
+        'move /Y "%BAK%" "%TARGET%" >NUL 2>&1',
+        ":swapwait",
+        "set /a swap+=1",
+        "if %swap% GEQ 120 goto launch",
         "ping -n 2 127.0.0.1 >NUL",
-        "goto wait",
-        ":replace",
-        'copy /Y "%TARGET%" "%BAK%" >NUL',
-        'copy /Y "%NEW%" "%TARGET%" >NUL',
-        "if errorlevel 1 goto restore",
-        'start "" "%TARGET%"' + arg_str,
+        "goto swap",
+        ":launch",
+        'for %%I in ("%TARGET%") do set "WORKDIR=%%~dpI"',
+        'start "PDF Maker" /D "%WORKDIR%" "%TARGET%"' + arg_str,
+        'echo %DATE% %TIME% relaunched >> "%LOG%"',
         'del "%NEW%" >NUL 2>&1',
-        'del "%BAK%" >NUL 2>&1',
-        "goto selfdel",
-        ":restore",
-        'copy /Y "%BAK%" "%TARGET%" >NUL',
-        'start "" "%TARGET%"' + arg_str,
-        'del "%NEW%" >NUL 2>&1',
-        'del "%BAK%" >NUL 2>&1',
-        "goto selfdel",
-        ":abort",
-        'del "%NEW%" >NUL 2>&1',
-        ":selfdel",
         '(goto) 2>nul & del "%~f0"',
     ]
     return "\r\n".join(lines) + "\r\n"
 
 
 def _launch_updater(target_exe, new_exe):
-    script = os.path.join(tempfile.gettempdir(), "pdfmaker-updater.bat")
-    with open(script, "w", encoding="ascii", errors="replace", newline="") as f:
-        f.write(make_updater_script(os.getpid(), target_exe, new_exe, sys.argv[1:]))
+    """Start the detached updater (PowerShell preferred). It waits for
+    this app + bootloader to exit, so the window stays open and visible
+    until the final swap moment. Detached + new process group + no
+    console, so closing the app cannot kill it and no window flashes."""
     flags = 0
     if sys.platform.startswith("win"):
         flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
                  | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                  | getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    subprocess.Popen(["cmd", "/c", script], creationflags=flags, close_fds=True)
-    return script
-
+    pids = _updater_pids()
+    script = os.path.join(tempfile.gettempdir(), "pdfmaker-updater.ps1")
+    with open(script, "w", encoding="utf-8", newline="") as f:
+        f.write(make_updater_powershell(pids, target_exe, new_exe, sys.argv[1:]))
+    try:
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive",
+             "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+             "-File", script],
+            creationflags=flags, close_fds=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, cwd=tempfile.gettempdir())
+        return script
+    except Exception:
+        bat = os.path.join(tempfile.gettempdir(), "pdfmaker-updater.bat")
+        with open(bat, "w", encoding="ascii", errors="replace", newline="") as f:
+            f.write(make_updater_script(pids, target_exe, new_exe, sys.argv[1:]))
+        subprocess.Popen(["cmd", "/c", bat], creationflags=flags,
+                         close_fds=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         cwd=tempfile.gettempdir())
+        return bat
 
 class Tool:
     """All PDF Maker operations. The HTTP layer maps POST /api/pdf_<name>
@@ -670,7 +844,8 @@ class Tool:
         self._update_last_check = 0.0
         self.update = {"status": "idle", "current": APP_VERSION, "latest": "",
                        "message": "", "frozen": _is_frozen(), "retry_after": 0,
-                       "percent": 0}
+                       "percent": 0, "log": update_log_path(),
+                       "notice": self._pending_update_notice()}
 
     # ---- automatic self-update ----
     def _set_update(self, **kw):
@@ -678,9 +853,48 @@ class Tool:
             self.update.update(kw)
             return dict(self.update)
 
+    def _pending_update_notice(self):
+        """First launch after an update: 'Updated to vX' if the swap
+        worked, or a clear failure notice (with the log path) if this
+        is still the old version — e.g. antivirus blocked the relaunch
+        and the user reopened the old EXE by hand."""
+        try:
+            pending = str((load_config().get("update_state") or {})
+                          .get("pending_notice") or "")
+        except Exception:
+            pending = ""
+        if not pending or not parse_version(pending):
+            return None
+        if pending == APP_VERSION:
+            return {"kind": "updated",
+                    "message": f"✅ Updated to v{APP_VERSION} — "
+                               "restart complete."}
+        if is_newer(pending):
+            return {"kind": "failed",
+                    "message": f"Update to v{pending} did not finish — "
+                               f"still on v{APP_VERSION}. Log: "
+                               f"{update_log_path()}"}
+        return None
+
+    def _clear_pending_notice(self):
+        try:
+            cfg = load_config()
+            st = dict(cfg.get("update_state") or {})
+            if st.pop("pending_notice", None) is not None:
+                cfg["update_state"] = st
+                save_config(cfg)
+        except Exception:
+            pass
+
     def api_update_status(self, a):
         with self._update_lock:
-            return {"ok": True, "update": dict(self.update)}
+            snap = dict(self.update)
+            had_notice = bool(snap.get("notice"))
+            if had_notice:
+                self.update["notice"] = None  # deliver exactly once
+        if had_notice:
+            self._clear_pending_notice()
+        return {"ok": True, "update": snap}
 
     def api_update_check(self, a):
         """Start a background update check (never blocks the UI).
@@ -715,7 +929,10 @@ class Tool:
 
     def _record_attempt(self, version):
         cfg = load_config()
-        cfg["update_state"] = {"version": version, "time": time.time()}
+        st = dict(cfg.get("update_state") or {})
+        st.update({"version": version, "time": time.time(),
+                   "pending_notice": version})
+        cfg["update_state"] = st
         save_config(cfg)
 
     def _update_worker(self, manual, dirty, building):
@@ -767,15 +984,19 @@ class Tool:
                 return
             self._record_attempt(remote)
             self._set_update(status="installing", latest=remote, percent=100,
-                             message=f"Installing v{remote} — restarting…")
+                             message=f"Installing v{remote} — the app stays "
+                                     "open, then restarts itself…")
             try:
                 _launch_updater(os.path.abspath(sys.executable), dest)
             except Exception as e:
                 self._set_update(status="error", latest=remote,
                                  message=f"Update could not start, keeping v{APP_VERSION}: {e}")
                 return
-            # Updater waits for this PID; shut down so it can swap + relaunch.
-            threading.Timer(1.2, globals().get("_shutdown", lambda: None)).start()
+            # The updater is already running and waits for this app +
+            # bootloader to exit. Keep the window OPEN and visible with
+            # the Restarting modal for a few seconds so the user sees
+            # continuity, then close for the final swap + relaunch.
+            threading.Timer(3.0, globals().get("_shutdown", lambda: None)).start()
         finally:
             with self._update_lock:
                 self._update_busy = False
@@ -1311,10 +1532,99 @@ html,body{overflow-x:hidden}
  kbd{background:#3a3a3c;border-color:var(--border)}
  .pg-skel{background:linear-gradient(100deg,#2c2c2e 40%,#3a3a3c 50%,#2c2c2e 60%);background-size:200% 100%}
 }
+
+/* ---- modern SaaS glass polish (v1.2.5): glassmorphism + micro-motion.
+   Transform/opacity only; news page images themselves are untouched;
+   readability first; reduced-motion respected at the end. ---- */
+:root{
+ --glass-card:rgba(255,255,255,.68);--glass-soft:rgba(255,255,255,.52);
+ --glass-border:rgba(255,255,255,.65);--glass-hi:inset 0 1px 0 rgba(255,255,255,.75);
+ --aurora:radial-gradient(720px 460px at 88% -8%,rgba(255,149,0,.20),transparent 62%),
+          radial-gradient(820px 540px at -12% 108%,rgba(255,59,48,.14),transparent 62%),
+          radial-gradient(900px 620px at 55% 118%,rgba(10,132,255,.16),transparent 64%),
+          radial-gradient(640px 420px at 8% -12%,rgba(94,92,230,.14),transparent 62%);
+}
+body{background:var(--aurora),var(--bg);background-attachment:fixed}
+#sidebar{background:linear-gradient(180deg,rgba(255,255,255,.58),rgba(246,246,248,.72));
+ backdrop-filter:saturate(190%) blur(26px);-webkit-backdrop-filter:saturate(190%) blur(26px);
+ border-right:1px solid var(--glass-border);box-shadow:var(--glass-hi),12px 0 34px rgba(0,0,0,.05)}
+#roBar{background:linear-gradient(180deg,rgba(255,255,255,.66),rgba(251,251,253,.55));
+ backdrop-filter:saturate(190%) blur(26px);-webkit-backdrop-filter:saturate(190%) blur(26px);
+ border-bottom:1px solid var(--glass-border);box-shadow:var(--glass-hi),0 10px 30px rgba(0,0,0,.05)}
+.card{background:var(--glass-card);backdrop-filter:saturate(170%) blur(20px);
+ -webkit-backdrop-filter:saturate(170%) blur(20px);border:1px solid var(--glass-border);
+ box-shadow:var(--glass-hi),var(--shadow);transition:transform .28s cubic-bezier(.2,.9,.3,1),box-shadow .28s}
+.card:hover{transform:translateY(-2px);box-shadow:var(--glass-hi),0 14px 38px rgba(0,0,0,.11),0 3px 10px rgba(0,0,0,.06)}
+.pdf-item,.chip,.btn:not(.pri){background:var(--glass-soft);backdrop-filter:saturate(160%) blur(14px);
+ -webkit-backdrop-filter:saturate(160%) blur(14px);border-color:var(--glass-border);box-shadow:var(--glass-hi)}
+.pdf-item{transition:transform .22s cubic-bezier(.2,.9,.3,1),background .18s,box-shadow .22s,border-color .18s;
+ animation:riseIn .45s cubic-bezier(.2,.9,.3,1) both;animation-delay:calc(var(--i,0)*28ms)}
+.pdf-item:hover{transform:translateX(3px);background:rgba(255,255,255,.85)}
+.pdf-item.on{background:linear-gradient(120deg,rgba(0,113,227,.18),rgba(100,210,255,.16))}
+.chip{transition:transform .18s cubic-bezier(.2,.9,.3,1),background .15s}
+.chip:hover{transform:translateY(-1px)}.chip:active{transform:scale(.95)}
+.btn{transition:transform .16s cubic-bezier(.2,.9,.3,1),background .15s,box-shadow .2s}
+.btn:hover{transform:translateY(-1px)}.btn:active{transform:scale(.96)}
+.btn.pri{background:linear-gradient(120deg,#0071e3,#0a84ff 55%,#64d2ff);box-shadow:0 6px 18px rgba(0,113,227,.32),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.pri:hover{background:linear-gradient(120deg,#0077ed,#0a84ff 55%,#64d2ff);box-shadow:0 9px 24px rgba(0,113,227,.38),inset 0 1px 0 rgba(255,255,255,.35)}
+.seg,.mode-seg{background:rgba(118,118,128,.14);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+ box-shadow:inset 0 1px 3px rgba(0,0,0,.06)}
+.seg button,.mode-seg button{transition:transform .2s cubic-bezier(.2,.9,.3,1),background .2s,box-shadow .2s}
+.seg button.on,.mode-seg button.on{background:rgba(255,255,255,.92);box-shadow:0 3px 10px rgba(0,0,0,.14),var(--glass-hi)}
+.pathrow input,#roBar input,#roBar select,.field input,textarea,select,.pg-send{
+ background:rgba(255,255,255,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.brand .app-icon{box-shadow:0 6px 18px rgba(255,120,0,.30);transition:transform .3s cubic-bezier(.2,1.4,.3,1)}
+.brand:hover .app-icon{transform:scale(1.06) rotate(-3deg)}
+@keyframes riseIn{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
+.pg{animation:riseIn .5s cubic-bezier(.2,.9,.3,1) both;animation-delay:calc(min(var(--i,0),14)*36ms);
+ transition:box-shadow .22s}
+body:not(.dragging-pages):not(.marqueeing) .pg:hover{box-shadow:0 0 0 1px rgba(0,113,227,.18),0 16px 44px rgba(0,0,0,.20),0 4px 12px rgba(0,0,0,.10)}
+.pg.sel,.pg.multi,.pg.marquee-hit{transition:box-shadow .18s}
+.pg-head{background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(251,251,253,.78));
+ backdrop-filter:saturate(170%) blur(16px);-webkit-backdrop-filter:saturate(170%) blur(16px)}
+.pg-num{background:linear-gradient(120deg,#0071e3,#64d2ff);box-shadow:0 3px 10px rgba(0,113,227,.35)}
+.pg-skel{background:linear-gradient(100deg,rgba(240,240,243,.9) 40%,rgba(255,255,255,.95) 50%,rgba(240,240,243,.9) 60%);
+ background-size:200% 100%;animation:skel 1.6s ease-in-out infinite}
+@keyframes skel{to{background-position:-200% 0}}
+.pg-placeholder{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+ animation:phPulse 1.1s ease-in-out infinite}
+@keyframes phPulse{0%,100%{background:rgba(0,113,227,.06)}50%{background:rgba(0,113,227,.13)}}
+#dragGhost{box-shadow:0 34px 74px rgba(0,0,0,.46),0 8px 22px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.35)}
+#marquee{backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+ background:linear-gradient(135deg,rgba(0,113,227,.16),rgba(100,210,255,.12))}
+.toast{backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px);
+ border:1px solid rgba(255,255,255,.22);box-shadow:0 14px 38px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.25);
+ animation:toastIn .42s cubic-bezier(.2,1.35,.3,1) both}
+@keyframes toastIn{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
+.toast.out{opacity:0;transform:translateY(8px) scale(.97);transition:opacity .25s,transform .25s}
+.view.enter{animation:viewIn .38s cubic-bezier(.2,.9,.3,1) both}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#roKeys{animation:riseIn .35s cubic-bezier(.2,.9,.3,1) both}
+.upd-card,#updBanner{border-color:var(--glass-border);box-shadow:var(--glass-hi),0 24px 60px rgba(0,0,0,.24)}
+@media (prefers-color-scheme:dark){
+ :root{--glass-card:rgba(44,44,46,.62);--glass-soft:rgba(58,58,60,.55);
+  --glass-border:rgba(255,255,255,.14);--glass-hi:inset 0 1px 0 rgba(255,255,255,.10);
+  --aurora:radial-gradient(720px 460px at 88% -8%,rgba(255,149,0,.16),transparent 62%),
+           radial-gradient(820px 540px at -12% 108%,rgba(255,69,58,.12),transparent 62%),
+           radial-gradient(900px 620px at 55% 118%,rgba(10,132,255,.18),transparent 64%),
+           radial-gradient(640px 420px at 8% -12%,rgba(94,92,230,.18),transparent 62%)}
+ #sidebar{background:linear-gradient(180deg,rgba(44,44,46,.66),rgba(36,36,38,.78))}
+ #roBar{background:linear-gradient(180deg,rgba(44,44,46,.70),rgba(28,28,30,.60))}
+ .pdf-item:hover{background:rgba(72,72,74,.85)}
+ .seg button.on,.mode-seg button.on{background:rgba(88,88,92,.95)}
+ .pathrow input,#roBar input,#roBar select,.field input,textarea,select,.pg-send{background:rgba(58,58,60,.72)}
+ .pg-head{background:linear-gradient(180deg,rgba(58,58,60,.88),rgba(44,44,46,.82))}
+ .pg-skel{background:linear-gradient(100deg,rgba(44,44,46,.9) 40%,rgba(72,72,74,.95) 50%,rgba(44,44,46,.9) 60%);background-size:200% 100%}
+}
+@media (prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
+  transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.4</div></div></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.5</div></div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -1526,7 +1836,8 @@ async function api(name, args, timeoutMs) {
 }
 function toast(msg, type, ms) {
   const t = document.createElement("div"); t.className = "toast " + (type || ""); t.textContent = msg;
-  $("#toasts").appendChild(t); setTimeout(() => t.remove(), ms || 2500);
+  $("#toasts").appendChild(t);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, ms || 2500);
 }
 const lines = (t) => t.split("\n").map(s => s.trim()).filter(Boolean);
 const kvLines = (o, sep) => Object.keys(o).map(k => k + sep + (Array.isArray(o[k]) ? o[k].join(", ") : o[k])).join("\n");
@@ -1560,6 +1871,8 @@ function go(k) {
   const prim = $("#sidePrimary");
   prim.textContent = k === "order" ? "💾 Save PDF" : "💾 Save settings";
   prim.disabled = k === "order" ? (!S.pdf || S.building) : false;
+  const view = $("#view-" + k);
+  view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter");
   const el = scrollEl[k](); if (el) el.scrollTop = S.scroll[k] || 0;
   if (k === "order") observeImages();
   persistUI();
@@ -1650,6 +1963,8 @@ async function checkUpdates(manual) {
 }
 function showUpdate(u, manual) {
   S.update = u;
+  if (u.notice && u.notice.message)
+    toast(u.notice.message, u.notice.kind === "failed" ? "error" : "ok", 7000);
   const el = $("#updStatus");
   if (el) el.textContent = u.message || ("Version v" + u.current);
   /* Animated update UI: glass banner (non-modal, reorder work continues)
@@ -1676,7 +1991,7 @@ function showUpdate(u, manual) {
   } else banner.classList.remove("show");
   if (u.status === "installing") {
     $("#updModalTitle").textContent = "Installing v" + u.latest + "…";
-    $("#updModalStage").textContent = "Restarting PDF Maker in a moment.";
+    $("#updModalStage").textContent = "Keep this window open — PDF Maker closes for a few seconds, then reopens itself updated.";
     modal.classList.add("show");
   } else modal.classList.remove("show");
   const key = u.status + ":" + (u.latest || "");
@@ -1754,8 +2069,8 @@ function shortName(name) {  // "Bank news media monitoring report on April 21, 2
   return name.replace(/ news media monitoring report on .*\.pdf$/i, "").replace(/\.pdf$/i, "");
 }
 function renderPdfList() {
-  $("#roPdfs").innerHTML = S.plan.length ? S.plan.map(p =>
-    `<button class="pdf-item${p.name === S.pdf ? " on" : ""}" data-n="${esc(p.name)}" title="${esc(p.name)}">
+  $("#roPdfs").innerHTML = S.plan.length ? S.plan.map((p, i) =>
+    `<button class="pdf-item${p.name === S.pdf ? " on" : ""}" style="--i:${i}" data-n="${esc(p.name)}" title="${esc(p.name)}">
        <span class="nm">${esc(shortName(p.name))}</span>
        ${S.builtSet.has(p.name) ? '<span class="custom" title="PDF built this session">✓</span>' : ""}
        <span class="meta">${p.images.length}p</span></button>`).join("")
@@ -1784,9 +2099,10 @@ function selectPdf(name) {
 function buildPages() {
   const wrap = $("#roPages");
   wrap.innerHTML = ""; pageEls.clear();
-  S.items.forEach(it => {
+  S.items.forEach((it, i) => {
     const pg = document.createElement("div");
     pg.className = "pg"; pg.tabIndex = 0; pg.dataset.rel = it.rel;
+    pg.style.setProperty("--i", i);
     pg.innerHTML = `
       <div class="pg-head" title="Drag to move · Ctrl/Shift+click or drag empty space to multi-select">
         <span class="pg-num"></span>
@@ -2444,9 +2760,10 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.4 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.4")}</p>
-      <button class="btn small" id="cUpd">Check for updates</button></div>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.5 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.5")}</p>
+      <button class="btn small" id="cUpd">Check for updates</button>
+      <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
    </div>
    <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>
      <button class="btn pri" id="cSave">Save settings</button></div>`;

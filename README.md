@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.2.4
+# PDF Maker (standalone) — v1.2.5
 
 ## ⬇ Download the Windows app
 
@@ -40,7 +40,13 @@ Install once — after that the app updates itself. On startup it checks the
 `PDFMaker.exe`, swaps it in, and restarts automatically. You never download
 or replace a file manually. If you have reordered pages but not saved the
 PDF yet, the update waits until you Save PDF, so no work is lost. Settings →
-**Check for updates** forces a check anytime.
+**Check for updates** forces a check anytime. The window stays open with an
+animated progress banner while downloading; at the final swap moment it
+closes for a few seconds and **reopens itself** updated (the updater waits
+for the app and its bootloader to exit and for the EXE to unlock, verifies
+the new copy actually started, retries, and rolls back if it won't start).
+On the first launch after an update you get an "Updated to vX" confirmation;
+if anything goes wrong, the log is at `%TEMP%\pdfmaker-update.log`.
 
 **Releasing a new version:** bump `VERSION` in `pdfmaker.py` *and* the
 repo-root `VERSION` file to the same new number, then push to `main`.
@@ -72,6 +78,14 @@ you were reordering, loaded page images, and scroll positions are kept.
 Reopening the app always opens **today's** day folder by default (not the last one you viewed); if today's folder doesn't exist yet it says so clearly instead of opening an older day. PDF choice, tab, zoom and view mode are remembered. If you
 reorder and try to switch PDF/day or quit without saving, the app asks
 first — an unbuilt reorder is never silently kept or applied later.
+
+## Look & feel (v1.2.5)
+
+Modern SaaS-style glass UI: translucent blurred sidebar/toolbar/cards/
+toasts over a subtle flame-tinted aurora background, staggered card
+entrance, hover lift, spring modals and toast slide-ins — transform/
+opacity animations only, dark-mode glass variants, and
+`prefers-reduced-motion` respected. News page images stay untouched.
 
 ## Selecting & dragging pages (v1.2.3)
 
