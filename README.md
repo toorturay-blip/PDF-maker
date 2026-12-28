@@ -1,0 +1,176 @@
+# PDF Maker (standalone)
+
+## ⬇ Download the Windows app
+
+**[Download PDFMaker.exe](https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe)** — no installation, just double-click to run.
+Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
+Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
+
+
+Builds "news media monitoring report" PDFs from a day folder of newspaper
+clipping images — with a **Reorder** tab that shows the pages full-size,
+like scrolling a PDF, so you can review and put the important news first
+while you read (drag pages by their header bar, use ↑ ↓ arrow keys, or the
+▲ ▼ buttons).
+
+It is a single Python file (`pdfmaker.py`). When you run it, it opens in
+its **own native app window** (WebView2 on Windows) — not in your browser.
+Under the hood it uses a tiny local server on `127.0.0.1` (your own computer
+only, nothing is exposed to the network). If the native window can't start
+for some reason, it falls back to opening in your default browser instead
+of failing. Closing the app window (or the **⏻ Quit** button) stops
+everything cleanly.
+
+Switching tabs never loses anything: the selected day folder, preview,
+build log, the PDF you were reordering, unsaved order changes, loaded page
+images, settings edits, and scroll positions are all kept. Reopening the
+app also restores your last day folder, PDF, tab, and zoom.
+
+## New Apple-style UI (latest)
+
+The whole app was redesigned in Apple Human Interface style: frosted-glass
+**sidebar** (navigation, day folder, recent days, PDF list, main action),
+large titles, grouped cards, iOS-style **switches**, segmented controls,
+SF-style icons, and automatic **dark mode** following your system setting.
+
+**Reorder** now uses the full window: a sticky toolbar (command card,
+search, undo/redo, zoom, auto-save switch) over a page viewer with two
+modes — **☰ Pages** (full-width readable pages) and **▦ Grid**
+(contact-sheet thumbnails for fast scanning). Toggle in the toolbar or
+press **G**; double-click a page to switch. Your mode is remembered.
+
+**Dragging:** grab any page by its image or header. A floating copy of the
+page image follows your cursor (with page number + filename; stacked with a
+count badge for multi-select), the dashed gap labelled **"→ Page N"** shows
+exactly where it will land, other pages slide aside, and the viewer
+auto-scrolls faster near the edge. **Esc** cancels the drag.
+
+## Build PDFMaker.exe on Windows (one time)
+
+1. Install **Python 3.11 or newer** from <https://www.python.org/downloads/>.
+   During installation, tick **"Add python.exe to PATH"**.
+2. Put these files in a folder (e.g. `Documents\PDFMaker`):
+   `pdfmaker.py`, `build.bat`, `icon.ico`, `requirements.txt`.
+3. Double-click **`build.bat`**. It creates a build environment, installs
+   PyInstaller + Pillow + reportlab + pywebview, and builds the exe. First run needs
+   internet and takes a few minutes.
+4. Your exe is at **`dist\PDFMaker.exe`**. Copy it anywhere (Desktop,
+   pen drive) — it is fully self-contained, no other files needed.
+
+> The exe cannot be built on Linux/Mac for Windows — PyInstaller does not
+> cross-compile — which is why this one build step runs on your PC. After
+> that, you never need Python again to *run* the app.
+
+## Run without building (any OS)
+
+```bash
+pip install -r requirements.txt
+python pdfmaker.py
+```
+
+Options: `python pdfmaker.py --port 8765` (fixed port),
+`--browser` (open in the default browser instead of the native window),
+`--no-window` (serve only, open nothing — for testing).
+Close the app window or use the **⏻ Quit** button to stop it.
+
+## How to use
+
+Your archive layout is expected to be:
+
+```
+<Archive folder>\
+  2026\
+    December\
+      28-12-2026\          <- day folder
+        Beximco\
+          Bank\   *.jpg    <- clipping images
+          Economy\ *.jpg
+          ...
+        OutputPDF\         <- PDFs are written here
+```
+
+1. **Settings** → set **Archive folder** to the folder containing the year
+   folders (default: your Documents). This powers the day chips.
+2. **Make PDFs** → pick a day chip, or paste/browse to any day folder →
+   **👁 Preview** shows which PDFs will be made → **📄 Make PDFs**.
+3. **Reorder (review pages)** (do this *before* making PDFs when some news
+   is important): pick the PDF and scroll through its pages full-size, like
+   a PDF viewer — the page order you see is exactly the PDF page order.
+   Drag a page by its header bar (a blue line shows where it will land),
+   click a page and use ↑ ↓ (Home/End = first/last), or use ▲ ▼. Zoom
+   50% / 75% / Fit width at the top. Move important news to Page 1, then
+   **💾 Save order**. Make PDFs as usual — pages follow your order.
+   **Reset to newspaper order** undoes it for that PDF. New clippings added
+   after saving go after your ordered ones in newspaper order, so re-open
+   Reorder if a late clipping is important. Unsaved changes are flagged
+   with "● Unsaved changes" and survive tab switches.
+4. Settings also control compression, categories, newspaper order, file-name
+   patterns, combined PDFs, and skipped folders — same as the NAB version.
+
+## Where things are stored
+
+- **Settings:** `%APPDATA%\PDFMaker\pdfmaker_config.json` on Windows
+  (`~/.config/pdfmaker/` on Linux, `~/Library/Application Support/PDFMaker/`
+  on macOS). Override with the `PDFMAKER_CONFIG_DIR` environment variable.
+- **Custom news order:** `.nab_pdf_order.json` inside each day folder,
+  keyed by PDF name with paths relative to the day folder — moving/renaming
+  the folder keeps the order. Delete the file to reset a whole day.
+- **Output:** `OutputPDF\` inside the day folder.
+
+## Troubleshooting
+
+- **Windows SmartScreen: "Windows protected your PC"** — the exe is unsigned
+  (normal for self-built apps). Click **More info → Run anyway**.
+- **Antivirus flags/slow first start** — PyInstaller one-file exes unpack to
+  a temp folder on each launch and occasionally trigger false positives.
+  Add an exclusion for `PDFMaker.exe` if your antivirus blocks it, and give
+  the first launch a few seconds.
+- **`build.bat` says Python not found** — reinstall Python and tick
+  "Add python.exe to PATH", or make sure the `py` launcher is installed.
+- **App window didn't open / opened in the browser instead** — the native
+  window needs the Microsoft Edge **WebView2 Runtime**, which is
+  preinstalled on Windows 11 and most up-to-date Windows 10 PCs. If yours
+  is missing, install it free from
+  <https://developer.microsoft.com/en-us/microsoft-edge/webview2/>
+  ("Evergreen Standalone Installer"), then run PDFMaker.exe again. Until
+  then the app still works — it automatically falls back to your browser.
+  When running from Python, the console prints
+  `PDF Maker running at http://127.0.0.1:<port>/` if you need the address.
+- **"No day folders found"** — set the Archive folder in Settings, or just
+  paste/browse to a day folder directly in Make PDFs / Reorder.
+- **Browse… button does nothing** — the native dialog needs tkinter (included
+  with the python.org installer). Pasting the path always works.
+- **Port already in use** — only if you forced `--port`; the default picks a
+  free port automatically.
+
+## Reorder speed features
+
+- **Command box** (sticky toolbar): type `69>1` or `69 to 1` and press Enter
+  to send page 69 to position 1 — or use the *Send page __ to __* fields.
+  The moved page is scrolled to and flashes green.
+- **Per-page buttons:** ⤒ top, ▲ ▼, ⤓ bottom, and a `→ #` field to send
+  that page to any position.
+- **Multi-select:** Ctrl+click / Shift+click pages, then drag them, or use
+  Top/Bottom/arrow keys — the group moves together, order preserved.
+- **Undo/redo:** ↩ ↪ buttons or Ctrl+Z / Ctrl+Y (every change is undoable,
+  including sorts and drags).
+- **Search:** `/` focuses search; matching pages get an orange ring, Enter
+  jumps to the next match. **Go to #** jumps straight to a page.
+- **Sort helpers:** newspaper order, filename A–Z, reverse current.
+- **Auto-save toggle** (off by default): when on, every order change saves
+  itself after half a second — no need to press Save. The choice is
+  remembered between runs.
+- **Drag:** pages lift and follow the cursor, other pages slide aside to
+  show the landing gap, and auto-scroll speeds up the closer you drag to
+  the top/bottom edge.
+- **Shortcuts:** ↑/↓ move, Ctrl+↑/↓ jump 5, T top, B bottom, Home/End,
+  Ctrl+S save, Ctrl+Z/Y undo/redo, `/` search. The ⌨ button shows the list.
+
+## Page image previews & cache
+
+Page previews are served as real JPEGs and cached on disk in
+`%APPDATA%\PDFMaker\preview-cache\` (next to the config file), keyed by
+file path + modification time — so reopening a day is instant and the day
+folder itself is never polluted. The cache keeps the newest ~3000 previews;
+deleting the folder is always safe. If a page image ever fails to load you
+get a visible error with a **Retry** button instead of endless "Loading…".

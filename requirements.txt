@@ -1,0 +1,8 @@
+# Runtime dependencies for running pdfmaker.py directly.
+Pillow
+reportlab
+pywebview
+
+# Build-only (not needed to run): PyInstaller
+#   pip install pyinstaller
+# build.bat installs everything automatically.
