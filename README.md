@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.2.7
+# PDF Maker (standalone) — v1.2.8
 
 ## ⬇ Download the Windows app
 
@@ -41,12 +41,18 @@ Install once — after that the app updates itself. On startup it checks the
 or replace a file manually. If you have reordered pages but not saved the
 PDF yet, the update waits until you Save PDF, so no work is lost. Settings →
 **Check for updates** forces a check anytime. The window stays open with an
-animated progress banner while downloading; at the final swap moment it
-closes for a few seconds and **reopens itself** updated (the updater waits
-for the app and its bootloader to exit and for the EXE to unlock, verifies
-the new copy actually started, retries, and rolls back if it won't start).
+animated progress banner while downloading. Installation (v1.2.8+) is a
+**rename-swap while running**: the download lands beside the app as
+`PDFMaker_new.exe`, the running `PDFMaker.exe` is renamed to
+`PDFMaker_old.exe` (Windows allows renaming a running EXE), the new file
+takes the `PDFMaker.exe` name and is **launched directly by the old app**,
+which exits only after confirming the new copy is running. The new copy
+deletes `PDFMaker_old.exe` on startup. If anything fails, names are
+rolled back and the old version keeps running (a PowerShell updater
+remains only as fallback for folders that are not writable).
 On the first launch after an update you get an "Updated to vX" confirmation;
-if anything goes wrong, the log is at `%TEMP%\pdfmaker-update.log`.
+if anything goes wrong, the log is at `%TEMP%\pdfmaker-update.log`
+(Settings → **Open update log**).
 
 **Releasing a new version:** bump `VERSION` in `pdfmaker.py` *and* the
 repo-root `VERSION` file to the same new number, then push to `main`.

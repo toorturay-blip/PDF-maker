@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.7"
+VERSION = "1.2.8"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -599,9 +599,15 @@ def _prune_preview_cache(limit=3000):
 # Automatic self-update (installed EXE only).
 # On startup the app fetches the repo-root VERSION file; if it is newer than
 # APP_VERSION, the new PDFMaker.exe is downloaded from the fixed GitHub
-# Release URL, verified, and a tiny detached updater script waits for this
-# process to exit, swaps the EXE (keeping a .bak until the swap succeeds),
-# and relaunches. Dev/non-frozen runs only report — they never replace
+# Release URL and verified. Primary install path (v1.2.8+) is a
+# rename-swap while running: Windows allows renaming a running EXE, so
+# PDFMaker.exe -> PDFMaker_old.exe, PDFMaker_new.exe -> PDFMaker.exe,
+# then the NEW exe is launched directly by this process and only then
+# does the old app exit. No detached script has to survive our exit or
+# relaunch us from beyond the grave (that PowerShell relaunch proved
+# unreliable on the user's PC). The PowerShell updater remains only as
+# a fallback when the exe folder is not writable / rename fails.
+# Dev/non-frozen runs only report — they never replace
 # anything. URLs are hardcoded to the one repo; HTTPS only.
 # ---------------------------------------------------------------------------
 def parse_version(text):
@@ -730,6 +736,173 @@ def _updater_pids():
 
 def update_log_path():
     return os.path.join(tempfile.gettempdir(), "pdfmaker-update.log")
+
+
+def _update_log(message):
+    """Append one timestamped line to %TEMP%\\pdfmaker-update.log.
+    Every updater step logs here so a failure is diagnosable from the
+    log alone (Settings -> Open update log)."""
+    try:
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with open(update_log_path(), "a", encoding="utf-8") as f:
+            f.write(f"{stamp} {message}\n")
+    except Exception:
+        pass
+
+
+def _update_paths(target_exe):
+    """(folder, new_exe, old_exe) beside the running EXE. For the normal
+    PDFMaker.exe these are PDFMaker_new.exe / PDFMaker_old.exe."""
+    target_exe = os.path.abspath(target_exe)
+    folder = os.path.dirname(target_exe)
+    stem, ext = os.path.splitext(os.path.basename(target_exe))
+    return (folder,
+            os.path.join(folder, stem + "_new" + ext),
+            os.path.join(folder, stem + "_old" + ext))
+
+
+def _folder_writable(folder):
+    """True if we can create files in the EXE folder (rename-swap needs
+    the download to land beside the running EXE)."""
+    try:
+        fd, probe = tempfile.mkstemp(prefix=".pdfmaker-write-test-",
+                                     dir=folder)
+        os.close(fd)
+        os.remove(probe)
+        return True
+    except Exception as e:
+        _update_log(f"exe folder not writable ({folder}): {e}")
+        return False
+
+
+def _verify_exe_file(path):
+    size = os.path.getsize(path)
+    if size < 5 * 1024 * 1024:
+        raise IOError(f"downloaded file too small ({size} bytes)")
+    with open(path, "rb") as f:
+        if f.read(2) != b"MZ":
+            raise IOError("downloaded file is not a Windows executable")
+    return size
+
+
+def cleanup_old_exe(target_exe=None, attempts=1, delay=1.0):
+    """Delete leftover PDFMaker_old*.exe from a rename-swap update.
+    The new instance runs this on startup; the old instance may still
+    be exiting, so callers can retry in a background thread. Returns
+    the list of paths removed."""
+    removed = []
+    try:
+        target = os.path.abspath(target_exe or sys.executable)
+        folder, _new, old = _update_paths(target)
+        stem, ext = os.path.splitext(os.path.basename(target))
+        for _ in range(max(1, attempts)):
+            try:
+                names = os.listdir(folder)
+            except OSError:
+                break
+            leftovers = [os.path.join(folder, n) for n in names
+                         if n.lower().startswith((stem + "_old").lower())
+                         and n.lower().endswith(ext.lower())]
+            if not leftovers:
+                break
+            for path in leftovers:
+                try:
+                    os.remove(path)
+                    removed.append(path)
+                    _update_log(f"cleaned up old exe: {path}")
+                except OSError:
+                    pass  # old instance still exiting; retry
+            if all(not os.path.exists(p) for p in leftovers):
+                break
+            if delay:
+                time.sleep(delay)
+    except Exception as e:
+        _update_log(f"cleanup_old_exe failed: {e}")
+    return removed
+
+
+def _rename_swap_update(target_exe, new_exe, args=(), popen=None,
+                        confirm_secs=2.0):
+    """Install by renaming while running, then launch the new EXE from
+    THIS process (no detached updater). Windows allows renaming a
+    running executable, so:
+
+        PDFMaker.exe     -> PDFMaker_old.exe   (we keep running from it)
+        PDFMaker_new.exe -> PDFMaker.exe       (the downloaded update)
+        launch PDFMaker.exe, confirm it stays alive, then caller exits
+
+    On any failure everything is renamed back and the downloaded file
+    is preserved at new_exe so the caller can fall back to the
+    PowerShell updater. Returns the new process object."""
+    popen = popen or subprocess.Popen
+    target_exe = os.path.abspath(target_exe)
+    new_exe = os.path.abspath(new_exe)
+    folder, _expected_new, old_exe = _update_paths(target_exe)
+    _update_log(f"rename-swap start: target={target_exe} new={new_exe}")
+    _verify_exe_file(new_exe)
+    # Clear a leftover _old from a previous update; if it is still
+    # locked, park this swap under a unique _old name instead.
+    if os.path.exists(old_exe):
+        try:
+            os.remove(old_exe)
+            _update_log(f"removed leftover old exe: {old_exe}")
+        except OSError:
+            stem, ext = os.path.splitext(os.path.basename(target_exe))
+            old_exe = os.path.join(
+                folder, f"{stem}_old_{int(time.time())}{ext}")
+            _update_log(f"leftover old exe locked; using {old_exe}")
+    os.rename(target_exe, old_exe)  # allowed while running on Windows
+    _update_log(f"renamed running exe -> {old_exe}")
+    try:
+        os.rename(new_exe, target_exe)
+    except Exception as e:
+        _update_log(f"rename new->target failed ({e}); rolling back")
+        os.rename(old_exe, target_exe)
+        raise
+    _update_log(f"renamed new exe -> {target_exe}; launching it")
+    flags = 0
+    if sys.platform.startswith("win"):
+        flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                 | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        proc = popen([target_exe] + list(args), cwd=folder,
+                     creationflags=flags, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+    except Exception as e:
+        _update_log(f"launch of new exe failed ({e}); rolling back")
+        _rollback_rename_swap(target_exe, new_exe, old_exe)
+        raise
+    # Confirm the new instance actually started (still alive after a
+    # short grace period) BEFORE the old app exits.
+    deadline = time.time() + max(0.0, confirm_secs)
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            break
+        time.sleep(0.2)
+    if proc.poll() is not None:
+        _update_log(f"new exe exited immediately (code {proc.poll()}); "
+                    "rolling back")
+        _rollback_rename_swap(target_exe, new_exe, old_exe)
+        raise IOError("updated app exited immediately after launch")
+    _update_log(f"new exe running (pid {proc.pid}); old app will exit")
+    return proc
+
+
+def _rollback_rename_swap(target_exe, new_exe, old_exe):
+    """Undo a rename-swap: new file back to PDFMaker_new.exe (kept for
+    the PowerShell fallback), old running exe back to PDFMaker.exe."""
+    for _ in range(25):  # new file may be briefly locked
+        try:
+            if os.path.exists(target_exe):
+                os.rename(target_exe, new_exe)
+            break
+        except OSError:
+            time.sleep(0.2)
+    if not os.path.exists(target_exe) and os.path.exists(old_exe):
+        os.rename(old_exe, target_exe)
+    _update_log("rename-swap rolled back; old version restored")
 
 
 def _ps_quote(value):
@@ -966,6 +1139,24 @@ class Tool:
             self._clear_pending_notice()
         return {"ok": True, "update": snap}
 
+    def api_update_log_open(self, a):
+        """Open the update log in %TEMP% (Settings button) so the user
+        can read/share exactly what the updater did."""
+        path = update_log_path()
+        try:
+            if not os.path.exists(path):
+                _update_log("log created from Settings (no update run yet)")
+            if sys.platform.startswith("win"):
+                os.startfile(path)  # fixed temp log path only
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", path])
+            else:
+                subprocess.Popen(["xdg-open", path])
+            return {"ok": True, "log": path}
+        except Exception as e:
+            return {"ok": False, "log": path,
+                    "error": f"Could not open update log: {e}"}
+
     def api_update_check(self, a):
         """Start a background update check (never blocks the UI).
         {manual, dirty, building}: dirty/building defer installation so an
@@ -1040,32 +1231,61 @@ class Tool:
                                  message=f"Update v{remote} is still building — "
                                          "will retry automatically.")
                 return
+            target = os.path.abspath(sys.executable)
+            folder, new_exe, _old = _update_paths(target)
+            # Primary path: download beside the running EXE as
+            # PDFMaker_new.exe so the rename-swap can install it while
+            # we keep running. Only if that folder is not writable do
+            # we download to %TEMP% and use the old PowerShell updater.
+            rename_swap = _folder_writable(folder)
+            dest = new_exe if rename_swap else os.path.join(
+                tempfile.gettempdir(), f"PDFMaker-update-{remote}.exe")
+            _update_log(f"update v{APP_VERSION} -> v{remote} "
+                        f"(manual={manual}, rename_swap={rename_swap}, "
+                        f"dest={dest})")
             self._set_update(status="downloading", latest=remote, percent=0,
                              message=f"Update found — downloading v{remote}…")
-            dest = os.path.join(tempfile.gettempdir(),
-                                f"PDFMaker-update-{remote}.exe")
             try:
                 _download_exe(dest, progress_cb=lambda pct: self._set_update(
                     status="downloading", latest=remote, percent=pct,
                     message=f"Downloading v{remote}… {pct}%"))
             except Exception as e:
+                _update_log(f"download failed: {e}")
                 self._set_update(status="error", latest=remote,
                                  message=f"Update download failed, keeping v{APP_VERSION}: {e}")
                 return
             self._record_attempt(remote)
             self._set_update(status="installing", latest=remote, percent=100,
-                             message=f"Installing v{remote} — the app stays "
-                                     "open, then restarts itself…")
+                             message=f"Installing v{remote} — restarting…")
+            if rename_swap:
+                try:
+                    # Swap names while running, launch the NEW exe from
+                    # this process, confirm it is alive — only then
+                    # does this old instance exit. The new window is
+                    # already open behind the Restarting modal.
+                    _rename_swap_update(target, dest, sys.argv[1:])
+                except Exception as e:
+                    _update_log(f"rename-swap failed ({e}); "
+                                "falling back to PowerShell updater")
+                    rename_swap = False
+                else:
+                    self._set_update(
+                        status="installing", latest=remote, percent=100,
+                        message=f"Restarting into v{remote}…")
+                    threading.Timer(
+                        1.5, globals().get("_shutdown", lambda: None)).start()
+                    return
+            # Fallback: detached PowerShell updater waits for exit,
+            # swaps, relaunches. Kept only for unwritable exe folders
+            # or a failed rename-swap (download preserved at dest).
             try:
-                _launch_updater(os.path.abspath(sys.executable), dest)
+                _launch_updater(target, dest)
             except Exception as e:
+                _update_log(f"fallback updater failed to start: {e}")
                 self._set_update(status="error", latest=remote,
-                                 message=f"Update could not start, keeping v{APP_VERSION}: {e}")
+                                 message=f"Update could not start, keeping v{APP_VERSION}: {e} "
+                                         f"Log: {update_log_path()}")
                 return
-            # The updater is already running and waits for this app +
-            # bootloader to exit. Keep the window OPEN and visible with
-            # the Restarting modal for a few seconds so the user sees
-            # continuity, then close for the final swap + relaunch.
             threading.Timer(3.0, globals().get("_shutdown", lambda: None)).start()
         finally:
             with self._update_lock:
@@ -1671,7 +1891,7 @@ html,body{overflow-x:hidden}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.7</div></div></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.8</div></div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -2078,7 +2298,7 @@ function showUpdate(u, manual) {
   } else banner.classList.remove("show");
   if (u.status === "installing") {
     $("#updModalTitle").textContent = "Installing v" + u.latest + "…";
-    $("#updModalStage").textContent = "Keep this window open — PDF Maker closes for a few seconds, then reopens itself updated.";
+    $("#updModalStage").textContent = "Restarting — the updated PDF Maker is opening now.";
     modal.classList.add("show");
   } else modal.classList.remove("show");
   const key = u.status + ":" + (u.latest || "");
@@ -3124,9 +3344,10 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.7 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.7")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.8 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.8")}</p>
       <button class="btn small" id="cUpd">Check for updates</button>
+      <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
    </div>
    <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>
@@ -3137,6 +3358,10 @@ async function loadSettings(force) {
   };
   $("#cQ").oninput = () => $("#qV").textContent = $("#cQ").value;
   $("#cUpd").onclick = () => checkUpdates(true);
+  $("#cUpdLog").onclick = async () => {
+    const r = await api("pdf_update_log_open");
+    if (!r.ok) toast(r.error || "Could not open update log", "error", 5000);
+  };
   $("#cReset").onclick = async () => {
     if (!confirm("Reset PDF settings to defaults?")) return;
     await api("pdf_config_reset"); S.settingsLoaded = false; await loadSettings(true);
@@ -3363,6 +3588,13 @@ def main(argv=None):
     ap.add_argument("--no-window", "--no-browser", dest="no_window", action="store_true",
                     help="Serve only, open nothing (headless testing)")
     args = ap.parse_args(argv)
+    if _is_frozen():
+        # After a rename-swap update this new instance deletes the
+        # leftover PDFMaker_old.exe; the old instance may still be
+        # exiting, so retry in the background for ~30s.
+        threading.Thread(target=cleanup_old_exe,
+                         kwargs={"attempts": 30, "delay": 1.0},
+                         daemon=True, name="PDFMakerCleanup").start()
     # Localhost only: the UI/API are never exposed to the network.
     _SERVER = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     _SERVER.daemon_threads = True
