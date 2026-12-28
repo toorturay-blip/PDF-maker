@@ -1,4 +1,4 @@
-# PDF Maker (standalone)
+# PDF Maker (standalone) — v1.1.0
 
 ## ⬇ Download the Windows app
 
@@ -7,11 +7,10 @@ Windows SmartScreen may warn because the EXE is unsigned: **More info → Run an
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
 
 
-Builds "news media monitoring report" PDFs from a day folder of newspaper
-clipping images — with a **Reorder** tab that shows the pages full-size,
-like scrolling a PDF, so you can review and put the important news first
-while you read (drag pages by their header bar, use ↑ ↓ arrow keys, or the
-▲ ▼ buttons).
+**Simple flow: pick a day → pick a PDF → reorder its pages → Save PDF.**
+Pages always open in the built-in newspaper order. Nothing is built before
+you reorder, and the reorder itself is never saved — **Save PDF** builds
+that one PDF, in the exact order on screen, into `OutputPDF\`. That's it.
 
 It is a single Python file (`pdfmaker.py`). When you run it, it opens in
 its **own native app window** (WebView2 on Windows) — not in your browser.
@@ -21,10 +20,11 @@ for some reason, it falls back to opening in your default browser instead
 of failing. Closing the app window (or the **⏻ Quit** button) stops
 everything cleanly.
 
-Switching tabs never loses anything: the selected day folder, preview,
-build log, the PDF you were reordering, unsaved order changes, loaded page
-images, settings edits, and scroll positions are all kept. Reopening the
-app also restores your last day folder, PDF, tab, and zoom.
+Switching to Settings and back never loses your place: day folder, the PDF
+you were reordering, loaded page images, and scroll positions are kept.
+Reopening the app restores your last day folder, PDF, and zoom. If you
+reorder and try to switch PDF/day or quit without saving, the app asks
+first — an unbuilt reorder is never silently kept or applied later.
 
 ## New Apple-style UI (latest)
 
@@ -34,7 +34,7 @@ large titles, grouped cards, iOS-style **switches**, segmented controls,
 SF-style icons, and automatic **dark mode** following your system setting.
 
 **Reorder** now uses the full window: a sticky toolbar (command card,
-search, undo/redo, zoom, auto-save switch) over a page viewer with two
+search, undo/redo, zoom, Save PDF) over a page viewer with two
 modes — **☰ Pages** (full-width readable pages) and **▦ Grid**
 (contact-sheet thumbnails for fast scanning). Toggle in the toolbar or
 press **G**; double-click a page to switch. Your mode is remembered.
@@ -91,19 +91,17 @@ Your archive layout is expected to be:
 
 1. **Settings** → set **Archive folder** to the folder containing the year
    folders (default: your Documents). This powers the day chips.
-2. **Make PDFs** → pick a day chip, or paste/browse to any day folder →
-   **👁 Preview** shows which PDFs will be made → **📄 Make PDFs**.
-3. **Reorder (review pages)** (do this *before* making PDFs when some news
-   is important): pick the PDF and scroll through its pages full-size, like
-   a PDF viewer — the page order you see is exactly the PDF page order.
-   Drag a page by its header bar (a blue line shows where it will land),
-   click a page and use ↑ ↓ (Home/End = first/last), or use ▲ ▼. Zoom
-   50% / 75% / Fit width at the top. Move important news to Page 1, then
-   **💾 Save order**. Make PDFs as usual — pages follow your order.
-   **Reset to newspaper order** undoes it for that PDF. New clippings added
-   after saving go after your ordered ones in newspaper order, so re-open
-   Reorder if a late clipping is important. Unsaved changes are flagged
-   with "● Unsaved changes" and survive tab switches.
+2. Pick a day chip (or paste/browse to any day folder), then pick a PDF
+   from the sidebar list. Its pages open full-size in the built-in
+   newspaper order — review them like scrolling a PDF.
+3. **Reorder**: drag any page by its image or header, type `69>1` in the
+   command box, use ↑ ↓ / T / B, multi-select with Ctrl/Shift+click —
+   important news to Page 1. Then **💾 Save PDF** (or Ctrl+S): that PDF is
+   built immediately in the order on screen, with page progress on the
+   button, and saved to `OutputPDF\`. Repeat per PDF. A ✓ in the list
+   marks PDFs built this session. **Default order** returns pages to
+   newspaper order (undoable). The order is never stored — reopening a PDF
+   always starts from newspaper order.
 4. Settings also control compression, categories, newspaper order, file-name
    patterns, combined PDFs, and skipped folders — same as the NAB version.
 
@@ -112,9 +110,8 @@ Your archive layout is expected to be:
 - **Settings:** `%APPDATA%\PDFMaker\pdfmaker_config.json` on Windows
   (`~/.config/pdfmaker/` on Linux, `~/Library/Application Support/PDFMaker/`
   on macOS). Override with the `PDFMAKER_CONFIG_DIR` environment variable.
-- **Custom news order:** `.nab_pdf_order.json` inside each day folder,
-  keyed by PDF name with paths relative to the day folder — moving/renaming
-  the folder keeps the order. Delete the file to reset a whole day.
+- **Page order:** not stored anywhere. Only the finished PDF is saved.
+  (Old `.nab_pdf_order.json` files from earlier versions are ignored.)
 - **Output:** `OutputPDF\` inside the day folder.
 
 ## Troubleshooting
@@ -137,7 +134,7 @@ Your archive layout is expected to be:
   When running from Python, the console prints
   `PDF Maker running at http://127.0.0.1:<port>/` if you need the address.
 - **"No day folders found"** — set the Archive folder in Settings, or just
-  paste/browse to a day folder directly in Make PDFs / Reorder.
+  paste/browse to a day folder directly in the sidebar.
 - **Browse… button does nothing** — the native dialog needs tkinter (included
   with the python.org installer). Pasting the path always works.
 - **Port already in use** — only if you forced `--port`; the default picks a
@@ -157,14 +154,11 @@ Your archive layout is expected to be:
 - **Search:** `/` focuses search; matching pages get an orange ring, Enter
   jumps to the next match. **Go to #** jumps straight to a page.
 - **Sort helpers:** newspaper order, filename A–Z, reverse current.
-- **Auto-save toggle** (off by default): when on, every order change saves
-  itself after half a second — no need to press Save. The choice is
-  remembered between runs.
 - **Drag:** pages lift and follow the cursor, other pages slide aside to
   show the landing gap, and auto-scroll speeds up the closer you drag to
   the top/bottom edge.
 - **Shortcuts:** ↑/↓ move, Ctrl+↑/↓ jump 5, T top, B bottom, Home/End,
-  Ctrl+S save, Ctrl+Z/Y undo/redo, `/` search. The ⌨ button shows the list.
+  Ctrl+S Save PDF (build), Ctrl+Z/Y undo/redo, `/` search. The ⌨ button shows the list.
 
 ## Page image previews & cache
 

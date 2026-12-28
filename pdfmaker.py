@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # pdfmaker.py — Standalone PDF Maker (single file).
 # Builds "news media monitoring report" PDFs from a day folder of newspaper
-# clipping images: longest-name-first newspaper sort, combined groups,
-# per-subfolder PDFs, smart compression, and a Reorder tab to put important
-# news first (drag / arrow keys; order saved per day folder).
+# clipping images. Simple flow: pick a day, pick a PDF, review/reorder its
+# pages (built-in newspaper order by default), then Save PDF builds that one
+# PDF in the order on screen. The order itself is never saved.
 #
 # Runs a tiny local web server on 127.0.0.1 and shows the UI in its own
 # native desktop window (pywebview / WebView2 on Windows) -- no browser.
@@ -44,13 +44,9 @@ def _default_base_root():
     return docs if os.path.isdir(docs) else os.path.expanduser("~")
 
 
+VERSION = "1.1.0"
 CONFIG_FILE = os.path.join(_config_dir(), "pdfmaker_config.json")
 
-# Custom news order (important news first), set from the Reorder tab.
-# Stored inside each day folder, keyed by output PDF name, image paths
-# relative to the day folder so the folder can be moved/renamed safely:
-#   { "<pdf name>": ["Beximco/Bank/Daily Star 1.jpg", ...], ... }
-ORDER_FILE = ".nab_pdf_order.json"
 IMAGE_EXTS = (".jpg", ".jpeg", ".png")
 
 DEFAULT_CONFIG = {
@@ -146,55 +142,6 @@ def _rel(day_folder, path):
     return os.path.relpath(path, day_folder).replace(os.sep, "/")
 
 
-def load_orders(day_folder):
-    """{pdf_name: [relative image paths]} saved for this day, {} if none/bad."""
-    try:
-        with open(os.path.join(day_folder, ORDER_FILE), "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            return {str(k): [str(p) for p in v] for k, v in data.items() if isinstance(v, list)}
-    except Exception:
-        pass
-    return {}
-
-
-def save_orders(day_folder, orders):
-    """Write the order file atomically; remove it when no orders remain."""
-    path = os.path.join(day_folder, ORDER_FILE)
-    try:
-        if not orders:
-            if os.path.exists(path):
-                os.remove(path)
-            return True
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(orders, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, path)
-        return True
-    except Exception as e:
-        logging.error(f"pdfmaker.save_orders: {e}")
-        return False
-
-
-def apply_order(images, day_folder, pdf_name, orders):
-    """Saved-order images first (exact sequence), the rest keep the order
-    they arrived in (newspaper sort). Deleted files in the saved order and
-    duplicates are ignored."""
-    saved = orders.get(pdf_name) if orders else None
-    if not saved:
-        return images
-    by_rel = {}
-    for p in images:
-        by_rel.setdefault(_rel(day_folder, p).lower(), p)
-    out, used = [], set()
-    for rel in saved:
-        p = by_rel.get(str(rel).replace("\\", "/").lower())
-        if p is not None and p not in used:
-            out.append(p)
-            used.add(p)
-    out.extend(p for p in images if p not in used)
-    return out
-
 
 def _inside(day_folder, rel):
     """Absolute path for `rel` if it stays inside the day folder, else None."""
@@ -212,7 +159,6 @@ def _inside(day_folder, rel):
 
 def build_tasks(day_folder, cfg, create_out=True):
     date_str = detect_date(os.path.basename(os.path.normpath(day_folder)))
-    orders = load_orders(day_folder)
     out_dir = os.path.join(day_folder, "OutputPDF")
     comp = cfg.get("compress_enabled", True)
     smart = cfg.get("smart_compression", True)
@@ -231,7 +177,7 @@ def build_tasks(day_folder, cfg, create_out=True):
         if j:
             j.sort(key=key)
             name = f"{cat} news media monitoring report on {date_str}.pdf"
-            tasks.append((apply_order(j, day_folder, name, orders), os.path.join(out_dir, name), comp, smart, qual))
+            tasks.append((j, os.path.join(out_dir, name), comp, smart, qual))
         for pattern, groups in cfg.get("combined_groups", {}).items():
             cj = []
             for g in groups:
@@ -248,7 +194,7 @@ def build_tasks(day_folder, cfg, create_out=True):
                     name = pattern
                 if not name.lower().endswith(".pdf"):
                     name += ".pdf"
-                tasks.append((apply_order(cj, day_folder, name, orders), os.path.join(out_dir, name), comp, smart, qual))
+                tasks.append((cj, os.path.join(out_dir, name), comp, smart, qual))
         try:
             subs = sorted(d for d in os.listdir(cp) if os.path.isdir(os.path.join(cp, d)) and d.lower() not in black)
         except OSError:
@@ -267,13 +213,13 @@ def build_tasks(day_folder, cfg, create_out=True):
                 name = f"{sf} {date_str}"
             if not name.lower().endswith(".pdf"):
                 name += ".pdf"
-            tasks.append((apply_order(j, day_folder, name, orders), os.path.join(out_dir, name), comp, smart, qual))
+            tasks.append((j, os.path.join(out_dir, name), comp, smart, qual))
     if tasks and create_out:
         os.makedirs(out_dir, exist_ok=True)
     return tasks
 
 
-def render_pdf(task):
+def render_pdf(task, progress_cb=None, title=None):
     from PIL import Image
     from reportlab.pdfgen import canvas as pdf_canvas
     from reportlab.lib.pagesizes import A4
@@ -286,7 +232,7 @@ def render_pdf(task):
     try:
         pw, ph = A4
         c = pdf_canvas.Canvas(out, pagesize=A4)
-        c.setTitle(os.path.splitext(name)[0])
+        c.setTitle(title or os.path.splitext(name)[0])
         pages = 0
         for jpg in files:
             try:
@@ -317,6 +263,8 @@ def render_pdf(task):
                 c.drawImage(obj, (pw - dw) / 2, (ph - dh) / 2, dw, dh, preserveAspectRatio=True, anchor="c")
                 c.showPage()
                 pages += 1
+                if progress_cb:
+                    progress_cb(pages, len(files))
             except Exception as e:
                 failed.append(f"{os.path.basename(jpg)} ({type(e).__name__})")
         if pages == 0:
@@ -485,20 +433,10 @@ class Tool:
                 seen.add(p)
         return {"ok": True, "days": out, "today": self._day_path(base, today), "base": base}
 
-    def api_preview(self, a):
-        p = (a.get("path") or "").strip().strip('"')
-        if not os.path.isdir(p):
-            return {"ok": False, "error": "That folder doesn't exist."}
-        try:
-            tasks = build_tasks_dry(p, load_config())
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
-        return {"ok": True, "items": tasks}
-
     def api_plan(self, a):
-        """Reorder tab: every PDF that will be made, with its images in the
-        order they will appear (saved custom order applied). Duplicate
-        output names (combined groups built per category) are merged."""
+        """Every PDF for this day, pages in the built-in default
+        (newspaper) order. Duplicate output names (combined groups built
+        per category) are merged. No saved order is ever applied."""
         p = (a.get("path") or "").strip().strip('"')
         if not os.path.isdir(p):
             return {"ok": False, "error": "That folder doesn't exist."}
@@ -506,13 +444,12 @@ class Tool:
             tasks = build_tasks(p, load_config(), create_out=False)
         except Exception as e:
             return {"ok": False, "error": str(e)}
-        orders = load_orders(p)
         pdfs, by_name = [], {}
         for files, out, _c, _s, _q in tasks:
             name = os.path.basename(out)
             entry = by_name.get(name)
             if entry is None:
-                entry = {"name": name, "custom": name in orders, "images": []}
+                entry = {"name": name, "images": []}
                 by_name[name] = entry
                 pdfs.append(entry)
             seen = {i["rel"].lower() for i in entry["images"]}
@@ -542,39 +479,92 @@ class Tool:
         except Exception as e:
             return {"ok": False, "error": f"Could not read image: {e}"}
 
-    def api_order_save(self, a):
-        """Save the custom order for one PDF: {path, name, order:[rel, ...]}."""
+    def api_build_one(self, a):
+        """Build ONE PDF in the exact order on screen: {path, name, order}.
+        The order must be exactly the PDF's page set (no missing/extra/
+        duplicate pages). Only the finished PDF is saved — never the order."""
         p = (a.get("path") or "").strip().strip('"')
         name = os.path.basename((a.get("name") or "").strip())
         if not os.path.isdir(p):
             return {"ok": False, "error": "That folder doesn't exist."}
         if not name.lower().endswith(".pdf"):
             return {"ok": False, "error": "Bad PDF name."}
-        rels, seen = [], set()
-        for rel in a.get("order") or []:
-            full = _inside(p, rel)
+        cfg = load_config()
+        try:
+            tasks = build_tasks(p, cfg, create_out=False)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        # Merge duplicate output names exactly like api_plan does.
+        expected, comp, smart, qual = [], True, True, 65
+        seen = set()
+        for files, out, c, sm, q in tasks:
+            if os.path.basename(out) != name:
+                continue
+            comp, smart, qual = c, sm, q
+            for f in files:
+                rel = _rel(p, f)
+                if rel.lower() not in seen:
+                    seen.add(rel.lower())
+                    expected.append(rel)
+        if not expected:
+            return {"ok": False, "error": "That PDF has no pages in this folder any more — reopen the day."}
+        order = a.get("order") or []
+        if not isinstance(order, list) or len(order) != len(expected):
+            return {"ok": False, "error": f"Page list changed ({len(order) if isinstance(order, list) else 0} sent, {len(expected)} expected) — reopen the PDF and try again."}
+        by_lower = {r.lower(): r for r in expected}
+        files, used = [], set()
+        for rel in order:
+            clean = by_lower.get(str(rel).replace(chr(92), "/").lower())
+            if clean is None or clean.lower() in used:
+                return {"ok": False, "error": f"Page list doesn't match this PDF: {rel}"}
+            full = _inside(p, clean)
             if not full or not full.lower().endswith(IMAGE_EXTS) or not os.path.isfile(full):
                 return {"ok": False, "error": f"Not an image in that folder: {rel}"}
-            clean = _rel(p, full)
-            if clean.lower() not in seen:
-                seen.add(clean.lower())
-                rels.append(clean)
-        orders = load_orders(p)
-        if rels:
-            orders[name] = rels
-        else:
-            orders.pop(name, None)
-        return {"ok": save_orders(p, orders), "count": len(rels)}
+            used.add(clean.lower())
+            files.append(full)
+        with self.lock:
+            if self.running:
+                return {"ok": False, "error": "A PDF is already building — wait for it to finish."}
+            self.running = True
+        out_dir = os.path.join(p, "OutputPDF")
+        threading.Thread(target=self._build_one,
+                         args=(files, out_dir, name, comp, smart, qual, cfg),
+                         daemon=True, name="PDFMakerBuild").start()
+        return {"ok": True, "pages": len(files)}
 
-    def api_order_reset(self, a):
-        """Drop the saved order for one PDF (back to newspaper sort)."""
-        p = (a.get("path") or "").strip().strip('"')
-        name = os.path.basename((a.get("name") or "").strip())
-        if not os.path.isdir(p):
-            return {"ok": False, "error": "That folder doesn't exist."}
-        orders = load_orders(p)
-        orders.pop(name, None)
-        return {"ok": save_orders(p, orders)}
+    def _build_one(self, files, out_dir, name, comp, smart, qual, cfg):
+        t0 = time.time()
+        tmp = os.path.join(out_dir, ".building-" + name)
+        try:
+            os.makedirs(out_dir, exist_ok=True)
+            self._emit(ev="build_begin", pdf=name, total=len(files))
+            def prog(n, total):
+                self._emit(ev="build_progress", pdf=name, n=n, total=total)
+            r = render_pdf((files, tmp, comp, smart, qual), progress_cb=prog,
+                           title=os.path.splitext(name)[0])
+            good, msg = r[0], r[1]
+            pages = r[2] if len(r) > 2 else 0
+            if good:
+                os.replace(tmp, os.path.join(out_dir, name))  # atomic publish
+                msg = f"{name} — {pages} page(s)"
+                if len(r) > 3 and r[3] == "warn":
+                    msg = r[1].replace(os.path.basename(tmp), name)
+            self._emit(ev="build_done", pdf=name, ok=bool(good), pages=pages,
+                       total=len(files), secs=round(time.time() - t0, 1),
+                       out=out_dir, msg=msg)
+            if good and cfg.get("auto_open", True):
+                reveal(out_dir)
+        except Exception as e:
+            logging.exception("build one")
+            self._emit(ev="build_done", pdf=name, ok=False, pages=0,
+                       total=len(files), out=out_dir, msg=f"Failed: {e}")
+        finally:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+            self.running = False
 
     def api_config(self, a):
         return {"ok": True, "cfg": load_config(), "defaults": DEFAULT_CONFIG}
@@ -616,108 +606,17 @@ class Tool:
             state["zoom"] = max(25, min(200, int(ui.get("zoom"))))
         except (TypeError, ValueError):
             pass
-        if isinstance(ui.get("autosave"), bool):
-            state["autosave"] = ui["autosave"]
         if ui.get("mode") in ("list", "grid"):
             state["mode"] = ui["mode"]
         cfg["ui_state"] = state
         return {"ok": save_config(cfg)}
 
-    def api_start(self, a):
-        p = (a.get("path") or "").strip().strip('"')
-        if not os.path.isdir(p):
-            return {"ok": False, "error": "That folder doesn't exist."}
-        with self.lock:
-            if self.running:
-                return {"ok": False, "error": "A PDF job is already running."}
-            self.running = True
-        threading.Thread(target=self._work, args=(p,), daemon=True, name="PDFMaker").start()
-        return {"ok": True}
-
-    def _work(self, folder):
-        t0 = time.time()
-        ok = done = 0
-        try:
-            cfg = load_config()
-            self._emit(ev="scan", text="Scanning folder…")
-            tasks = build_tasks(folder, cfg)
-            total = len(tasks)
-            if not total:
-                self._emit(ev="done", ok=0, total=0, msg="No PDFs to create — check the folder, Categories and Blacklist in Settings.")
-                return
-            self._emit(ev="begin", total=total)
-            workers = max(1, min(4, (os.cpu_count() or 2)))
-            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-                futs = [ex.submit(render_pdf, t) for t in tasks]
-                for f in concurrent.futures.as_completed(futs):
-                    done += 1
-                    try:
-                        r = f.result()
-                    except Exception as e:
-                        r = (False, f"Worker crashed: {e}", 0)
-                    good, msg = r[0], r[1]
-                    lvl = "warn" if (len(r) > 3 and r[3] == "warn") else ("ok" if good else "bad")
-                    if good:
-                        ok += 1
-                    self._emit(ev="item", n=done, total=total, ok=good, level=lvl, msg=msg)
-            out = os.path.join(folder, "OutputPDF")
-            self._emit(ev="done", ok=ok, total=total, secs=round(time.time() - t0, 1), out=out)
-            if cfg.get("auto_open", True) and ok and os.path.isdir(out):
-                reveal(out)
-        except Exception as e:
-            logging.exception("pdf job")
-            self._emit(ev="done", ok=ok, total=0, msg=f"Failed: {e}")
-        finally:
-            self.running = False
-
     def api_open(self, a):
         return reveal(a.get("path"))
 
 
-def build_tasks_dry(folder, cfg):
-    """Preview: what would be made, without writing anything."""
-    date_str = detect_date(os.path.basename(os.path.normpath(folder)))
-    out = []
-    import tempfile
-    # build_tasks creates OutputPDF only when there are tasks; do the same walk without that side effect
-    black = {b.lower() for b in cfg.get("blacklist", [])}
-    gonly = {g.lower() for g in cfg.get("group_only", [])}
-    for cat in cfg.get("categories_to_process", []):
-        if cat.lower() in black:
-            continue
-        cp = os.path.join(folder, cat)
-        if not os.path.isdir(cp):
-            continue
-        n = len(_images_in(cp))
-        if n:
-            out.append({"name": f"{cat} news media monitoring report on {date_str}.pdf", "pages": n})
-        for pattern, groups in cfg.get("combined_groups", {}).items():
-            n = sum(len(_images_in(os.path.join(cp, g))) for g in groups if g.lower() not in black and os.path.isdir(os.path.join(cp, g)))
-            if n:
-                try:
-                    nm = pattern.format(date=date_str)
-                except (KeyError, IndexError, ValueError):
-                    nm = pattern
-                out.append({"name": nm if nm.lower().endswith(".pdf") else nm + ".pdf", "pages": n})
-        try:
-            subs = sorted(d for d in os.listdir(cp) if os.path.isdir(os.path.join(cp, d)) and d.lower() not in black)
-        except OSError:
-            subs = []
-        for sf in subs:
-            if sf.lower() in gonly:
-                continue
-            n = len(_images_in(os.path.join(cp, sf)))
-            if n:
-                pat = cfg.get("custom_names", {}).get(sf, cfg.get("generic_pattern", "{folder} {date}.pdf"))
-                try:
-                    nm = pat.format(folder=sf, date=date_str)
-                except (KeyError, IndexError, ValueError):
-                    nm = f"{sf} {date_str}"
-                out.append({"name": nm if nm.lower().endswith(".pdf") else nm + ".pdf", "pages": n})
-    return out
 
-
-# ---------------------------------------------------------------------------
+# -
 # Local web server + entry point
 # ---------------------------------------------------------------------------
 import argparse
@@ -791,8 +690,6 @@ input[type=checkbox]{accent-color:var(--pri);width:16px;height:16px;flex:none}
 .tag.bad{background:#fdecea;color:var(--bad)}.tag.warn{background:#fff4e5;color:var(--warn)}
 .kv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13.5px;align-items:center}
 .kv .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* make tab */
-.make-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1.15fr);gap:16px;align-items:start;max-width:1280px;margin:0 auto}
 .pd-prog{height:8px;background:rgba(118,118,128,.18);border-radius:980px;overflow:hidden;margin:10px 0 6px}
 #pdBar{height:100%;width:0;background:var(--pri);border-radius:980px;transition:width .3s}
 .pd-log{border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:10px;max-height:46vh;overflow:auto;font-size:13px;background:#fbfbfd}
@@ -868,7 +765,6 @@ body.dragging-pages *{cursor:grabbing!important}
 .toast.ok{background:rgba(36,138,61,.94)}.toast.warn{background:rgba(178,94,9,.94)}.toast.error{background:rgba(215,0,21,.94)}
 @media (max-width:1180px){
  #shell{grid-template-columns:262px minmax(0,1fr)}
- .make-grid{grid-template-columns:1fr}
  #roTitle{max-width:200px}
 }
 @media (max-width:900px){
@@ -893,7 +789,6 @@ body.dragging-pages *{cursor:grabbing!important}
 .ic{width:16px;height:16px;flex:none;vertical-align:-3px}
 .seg button{display:flex;align-items:center;justify-content:center;gap:5px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
-#roAutoWrap{display:inline-flex;align-items:center;gap:7px}
 @media (prefers-color-scheme:dark){
  :root{--bg:#1c1c1e;--card:#2c2c2e;--text:#f5f5f7;--sub:#98989f;--border:rgba(255,255,255,.12);
  --chip:rgba(0,113,227,.28);--glass:rgba(28,28,30,.82);--side:rgba(36,36,38,.92);
@@ -912,9 +807,8 @@ body.dragging-pages *{cursor:grabbing!important}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div><h1>PDF Maker</h1><div class="tagline">News monitoring reports — important news first</div></div>
+  <div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.1.0</div></div>
   <nav class="seg" id="tabs">
-    <button data-k="make"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/></svg>Make</button>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
   </nav>
@@ -925,12 +819,8 @@ body.dragging-pages *{cursor:grabbing!important}
     <div id="pdDays"><span class="sub">Loading…</span></div>
   </div>
   <div id="sideScroll">
-    <div id="side-make">
-      <div class="side-label">Will be made</div>
-      <div id="pdPv"><span class="sub">Pick a day folder…</span></div>
-    </div>
     <div id="side-order" style="display:none">
-      <div class="side-label">PDFs — pick one to reorder</div>
+      <div class="side-label">PDFs — pick one, reorder, Save PDF</div>
       <div class="pdf-list" id="roPdfs"></div>
     </div>
     <div id="side-set" style="display:none">
@@ -939,7 +829,7 @@ body.dragging-pages *{cursor:grabbing!important}
     </div>
   </div>
   <div id="sideFoot">
-    <button class="btn pri" id="sidePrimary">Make PDFs</button>
+    <button class="btn pri" id="sidePrimary">💾 Save PDF</button>
     <button class="btn" id="quitBtn" title="Close PDF Maker">Quit</button>
   </div>
  </aside>
@@ -947,27 +837,7 @@ body.dragging-pages *{cursor:grabbing!important}
  <main id="main">
   <!-- Views stay mounted; tab switching only hides/shows, so log, order,
        page images, edits and scroll positions are never lost. -->
-  <section class="view" id="view-make">
-   <div class="view-scroll" id="makeScroll">
-    <div class="large-title"><h2>Make PDFs</h2><p>Build the day's monitoring reports — your saved page order is applied automatically.</p></div>
-    <div class="make-grid">
-      <div class="card"><h4>Build</h4>
-        <p class="sub" style="margin-top:0">Pages follow your saved reorder (important news first); everything else keeps newspaper order.</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn" id="pdPrev">Refresh preview</button>
-          <button class="btn" id="pdOpen">Open folder</button>
-          <button class="btn pri" id="pdGo">Make PDFs</button>
-        </div>
-        <div class="pd-prog"><div id="pdBar"></div></div>
-        <div id="pdSt" class="sub">Ready.</div>
-      </div>
-      <div class="card"><h4>Progress</h4><div id="pdLog" class="pd-log"></div>
-        <p class="sub" id="pdLogHint">Build results will appear here.</p></div>
-    </div>
-   </div>
-  </section>
-
-  <section class="view" id="view-order" style="display:none">
+  <section class="view" id="view-order">
     <div id="roBar">
       <div class="grp"><span id="roTitle" title="">Reorder pages</span><span id="roCount"></span><span id="roDirty"></span></div>
       <div class="sep"></div>
@@ -1003,10 +873,10 @@ body.dragging-pages *{cursor:grabbing!important}
         </div>
         <label>Zoom <select id="roZoom">
           <option value="50">50%</option><option value="75">75%</option>
-          <option value="100" selected>Fit</option></select></label>
-        <span id="roAutoWrap" title="Save automatically after every change"><label for="roAuto">Auto-save</label><span class="switch" style="width:44px;height:26px"><input type="checkbox" id="roAuto"><span class="track"></span></span></span>
-        <button class="btn small" id="roReset">Reset</button>
-        <button class="btn pri small" id="roSave">Save order</button>
+          <option value="100" selected>Fit</option></select></label></span>
+        <button class="btn small" id="roReset" title="Back to built-in newspaper order (undoable)">Default order</button>
+        <button class="btn small" id="roOpen" title="Open the OutputPDF folder">Open Output</button>
+        <button class="btn pri small" id="roSave" title="Build this PDF in the order on screen (Ctrl+S)">💾 Save PDF</button>
         <button class="btn small" id="roKeysBtn" title="Keyboard shortcuts">⌨</button>
       </div>
     </div>
@@ -1018,7 +888,7 @@ body.dragging-pages *{cursor:grabbing!important}
         <tr><td><kbd>T</kbd> / <kbd>B</kbd></td><td>Send selected to top / bottom</td>
             <td><kbd>Home</kbd> / <kbd>End</kbd></td><td>First / last position</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Undo / redo</td>
-            <td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save order</td></tr>
+            <td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save PDF (build it)</td></tr>
         <tr><td><kbd>/</kbd></td><td>Search pages (Enter = next match)</td>
             <td><kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click</td><td>Multi-select, move as a group</td></tr>
         <tr><td><kbd>Esc</kbd></td><td>Cancel a drag</td>
@@ -1087,45 +957,44 @@ const lines = (t) => t.split("\n").map(s => s.trim()).filter(Boolean);
 const kvLines = (o, sep) => Object.keys(o).map(k => k + sep + (Array.isArray(o[k]) ? o[k].join(", ") : o[k])).join("\n");
 
 const S = {
-  tab: "make", scroll: { make: 0, order: 0, set: 0 },
+  tab: "order", scroll: { order: 0, set: 0 },
   path: "", days: [], base: "", today: "",
-  running: false, total: 0,
+  building: false, builtSet: new Set(), buildOrder: "",
   plan: [], planPath: "", pdf: null, items: [], loaded: "",
   zoom: 100, mode: "list", sel: -1, selSet: new Set(), anchor: -1,
-  undo: [], redo: [], autosave: false, searchIdx: -1, dragging: false,
+  undo: [], redo: [], searchIdx: -1, dragging: false,
   cfg: null, settingsLoaded: false,
 };
-let uiSaveTimer = null, autoSaveTimer = null;
+let uiSaveTimer = null;
 function persistUI() {
   clearTimeout(uiSaveTimer);
   uiSaveTimer = setTimeout(() => api("pdf_ui_save",
     { ui: { last_path: S.path, last_pdf: S.pdf || "", last_tab: S.tab,
-            zoom: S.zoom, autosave: S.autosave, mode: S.mode } }), 400);
+            zoom: S.zoom, mode: S.mode } }), 400);
 }
-const scrollEl = { make: () => $("#makeScroll"), order: () => $("#roScroll"), set: () => $("#setScroll") };
+const scrollEl = { order: () => $("#roScroll"), set: () => $("#setScroll") };
 function go(k) {
   const cur = scrollEl[S.tab](); if (cur) S.scroll[S.tab] = cur.scrollTop;
   S.tab = k;
   $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === k));
-  ["make", "order", "set"].forEach(t => {
+  ["order", "set"].forEach(t => {
     $("#view-" + t).style.display = t === k ? "" : "none";
     $("#side-" + t).style.display = t === k ? "" : "none";
   });
   const prim = $("#sidePrimary");
-  prim.textContent = k === "order" ? "💾 Save order" : k === "set" ? "💾 Save settings" : "📄 Make PDFs";
-  prim.disabled = k === "order" ? (!S.pdf || !dirty()) : (k === "make" && S.running);
+  prim.textContent = k === "order" ? "💾 Save PDF" : "💾 Save settings";
+  prim.disabled = k === "order" ? (!S.pdf || S.building) : false;
   const el = scrollEl[k](); if (el) el.scrollTop = S.scroll[k] || 0;
   if (k === "order") observeImages();
   persistUI();
 }
 $$("#tabs button").forEach(b => b.onclick = () => go(b.dataset.k));
 $("#sidePrimary").onclick = () => {
-  if (S.tab === "order") saveOrder(false);
-  else if (S.tab === "set") { const b = $("#cSave"); if (b) b.click(); }
-  else $("#pdGo").click();
+  if (S.tab === "order") savePdf();
+  else { const b = $("#cSave"); if (b) b.click(); }
 };
 
-/* ---------- day folder / Make ---------- */
+/* ---------- day folder ---------- */
 async function loadDays() {
   const r = await api("pdf_days");
   S.days = r.days || []; S.base = r.base || ""; S.today = r.today || "";
@@ -1136,45 +1005,17 @@ async function loadDays() {
 }
 function setPath(p, refresh) {
   p = (p || "").trim();
-  if (refresh && p !== S.path && dirty() && !S.autosave &&
-      !confirm("Unsaved order changes for this day will be lost. Change folder anyway?")) {
+  if (refresh && p !== S.path && S.building) { toast("Wait — a PDF is building", "warn", 2000); $("#dayPath").value = S.path; return; }
+  if (refresh && p !== S.path && dirty() &&
+      !confirm("You reordered pages but haven't saved the PDF yet. Change folder and lose the reorder?")) {
     $("#dayPath").value = S.path; return;
   }
   S.path = p; $("#dayPath").value = p;
   $$("#pdDays .chip").forEach(x => x.classList.toggle("ok", x.dataset.p === p));
   persistUI();
-  if (refresh) { preview(); loadPlan(); }
+  if (refresh) loadPlan();
 }
-async function preview() {
-  const pv = $("#pdPv");
-  const r = await api("pdf_preview", { path: S.path });
-  if (!r.ok) { pv.innerHTML = '<span class="tag bad">' + esc(r.error) + "</span>"; return; }
-  pv.innerHTML = r.items.length
-    ? r.items.map(i => `<div class="kv"><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><span class="tag">${i.pages}p</span></div>`).join("")
-    : '<span class="tag warn">Nothing to make here — check Categories / Blacklist in Settings.</span>';
-}
-$("#pdPrev").onclick = () => { setPath($("#dayPath").value, false); preview(); };
-$("#dayPath").addEventListener("keydown", e => { if (e.key === "Enter") setPath($("#dayPath").value, true); });
-$("#dayBrowse").onclick = async () => {
-  const x = await api("pdf_browse", { initial: $("#dayPath").value });
-  if (x.ok && x.path) setPath(x.path, true);
-  else if (!x.ok && x.error) toast(x.error, "error", 3000);
-};
-$("#pdOpen").onclick = async () => {
-  const x = await api("pdf_open", { path: S.path });
-  if (!x.ok) toast(x.error, "error", 3000);
-};
-$("#pdGo").onclick = async () => {
-  if (S.running) return;
-  setPath($("#dayPath").value, false);
-  $("#pdLog").innerHTML = ""; $("#pdLogHint").style.display = "none";
-  $("#pdBar").style.width = "0"; $("#pdSt").textContent = "Starting…";
-  $("#pdGo").disabled = true; if (S.tab === "make") $("#sidePrimary").disabled = true;
-  S.running = true;
-  const x = await api("pdf_start", { path: S.path });
-  if (!x.ok) { toast(x.error, "error", 3500); S.running = false;
-    $("#pdGo").disabled = false; $("#sidePrimary").disabled = false; $("#pdSt").textContent = x.error; }
-};
+/* build progress: Save PDF builds one PDF; poll for page progress + done */
 let since = 0;
 async function poll() {
   try {
@@ -1182,29 +1023,27 @@ async function poll() {
     if (!d.ok) return;
     since = d.next;
     (d.events || []).forEach(ev => {
-      const lg = $("#pdLog"), bar = $("#pdBar"), st = $("#pdSt");
-      if (ev.ev === "scan") st.textContent = ev.text;
-      if (ev.ev === "begin") { S.total = ev.total; st.textContent = "Building " + ev.total + " PDF(s)…"; bar.style.width = "2%"; }
-      if (ev.ev === "item") {
-        bar.style.width = Math.round(ev.n * 100 / ev.total) + "%";
-        st.textContent = "Progress " + ev.n + "/" + ev.total;
-        const div = document.createElement("div");
-        div.className = "pd-l " + ev.level;
-        div.textContent = (ev.level === "bad" ? "❌ " : ev.level === "warn" ? "⚠ " : "✅ ") + ev.msg;
-        lg.appendChild(div); lg.scrollTop = 1e9;
+      if (ev.ev === "build_progress" && S.building) {
+        $("#roSave").textContent = "Building " + ev.n + "/" + ev.total + "…";
+        $("#sidePrimary").textContent = "Building " + ev.n + "/" + ev.total + "…";
       }
-      if (ev.ev === "done") {
-        S.running = false; $("#pdGo").disabled = false;
-        if (S.tab === "make") $("#sidePrimary").disabled = false;
-        bar.style.width = ev.total ? "100%" : "0";
-        st.textContent = ev.msg || ("✅ " + ev.ok + "/" + ev.total + " done in " + ev.secs + "s");
-        if (ev.msg) toast(ev.msg, "warn", 4000); else toast("PDFs ready ✓", "ok", 2500);
-        loadDays();
+      if (ev.ev === "build_done") {
+        const wasMine = S.building;
+        S.building = false;
+        $("#roSave").textContent = "💾 Save PDF";
+        $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
+        if (ev.ok) {
+          S.builtSet.add(ev.pdf);
+          if (wasMine && ev.pdf === S.pdf) S.loaded = S.buildOrder;  // on-screen order is now the built PDF
+          toast("PDF saved ✓ " + ev.msg + " (" + ev.secs + "s)", "ok", 3500);
+          loadDays();
+        } else toast(ev.msg || "Build failed", "error", 4500);
+        renderPdfList(); updateBar();
       }
     });
   } catch (_) {}
 }
-setInterval(poll, 700);
+setInterval(poll, 600);
 
 /* ---------- Reorder ---------- */
 const pageEls = new Map();  // rel -> element (built once per PDF, reused)
@@ -1234,12 +1073,13 @@ function renderPdfList() {
   $("#roPdfs").innerHTML = S.plan.length ? S.plan.map(p =>
     `<button class="pdf-item${p.name === S.pdf ? " on" : ""}" data-n="${esc(p.name)}" title="${esc(p.name)}">
        <span class="nm">${esc(shortName(p.name))}</span>
-       ${p.custom ? '<span class="custom" title="Custom order saved">✓</span>' : ""}
+       ${S.builtSet.has(p.name) ? '<span class="custom" title="PDF built this session">✓</span>' : ""}
        <span class="meta">${p.images.length}p</span></button>`).join("")
     : '<span class="tag warn">No PDFs from this folder — check Categories / Blacklist.</span>';
   $$("#roPdfs .pdf-item").forEach(b => b.onclick = () => {
     if (b.dataset.n === S.pdf) return;
-    if (dirty() && !S.autosave && !confirm("Unsaved order changes will be lost. Switch PDF anyway?")) return;
+    if (S.building) { toast("Wait — a PDF is building", "warn", 2000); return; }
+    if (dirty() && !confirm("You reordered pages but haven't saved the PDF yet. Switch and lose the reorder?")) return;
     S.pdf = b.dataset.n; persistUI(); renderPdfList(); selectPdf(S.pdf);
   });
   const t = $("#roTitle");
@@ -1304,9 +1144,10 @@ function syncDom() {
 function updateBar() {
   $("#roCount").textContent = S.pdf ? S.items.length + " pages" +
     (S.selSet.size > 1 ? " · " + S.selSet.size + " selected" : "") : "";
-  $("#roDirty").textContent = dirty() ? "● Unsaved" : "";
-  $("#roSave").disabled = !S.pdf || !dirty();
-  if (S.tab === "order") $("#sidePrimary").disabled = !S.pdf || !dirty();
+  $("#roDirty").textContent = S.building ? "● Building…" : dirty() ? "● Reordered — not built yet"
+    : (S.pdf && S.builtSet.has(S.pdf) ? "✓ PDF built" : "");
+  $("#roSave").disabled = !S.pdf || S.building;
+  if (S.tab === "order") $("#sidePrimary").disabled = !S.pdf || S.building;
   $("#roReset").disabled = !S.pdf;
   $("#roUndo").disabled = !S.undo.length;
   $("#roRedo").disabled = !S.redo.length;
@@ -1373,7 +1214,7 @@ function observeImages() {
     });
   }, 1500);
 }
-/* ---- order changes: one funnel, undoable, autosave-aware ---- */
+/* ---- order changes: one funnel, undoable; nothing is saved until Save PDF ---- */
 function commit(newItems, opts) {
   opts = opts || {};
   if (newItems.map(i => i.rel).join("\n") === S.items.map(i => i.rel).join("\n")) return false;
@@ -1386,7 +1227,6 @@ function commit(newItems, opts) {
   }
   syncDom();
   if (opts.scrollTo != null) scrollToPage(opts.scrollTo, opts.flash);
-  if (S.autosave) { clearTimeout(autoSaveTimer); autoSaveTimer = setTimeout(() => saveOrder(true), 500); }
   return true;
 }
 function restoreSnapshot(rels) {
@@ -1395,7 +1235,6 @@ function restoreSnapshot(rels) {
   if (S.sel >= S.items.length) S.sel = S.items.length - 1;
   S.selSet = new Set(S.sel >= 0 ? [S.sel] : []);
   syncDom();
-  if (S.autosave) { clearTimeout(autoSaveTimer); autoSaveTimer = setTimeout(() => saveOrder(true), 500); }
 }
 function undo() { if (S.undo.length) { S.redo.push(S.items.map(i => i.rel)); restoreSnapshot(S.undo.pop()); toast("Undone", "", 1200); } }
 function redo() { if (S.redo.length) { S.undo.push(S.items.map(i => i.rel)); restoreSnapshot(S.redo.pop()); toast("Redone", "", 1200); } }
@@ -1670,34 +1509,41 @@ $("#roSearch").addEventListener("keydown", e => {
   const next = hits.find(i => i > S.searchIdx) ?? hits[0];
   S.searchIdx = next; select(next); scrollToPage(next, true);
 });
-$("#roAuto").onchange = () => {
-  S.autosave = $("#roAuto").checked; persistUI();
-  toast(S.autosave ? "Auto-save on — every change saves itself" : "Auto-save off", "", 2000);
-  if (S.autosave && dirty()) saveOrder(true);
-};
 $("#roKeysBtn").onclick = () => {
   const k = $("#roKeys");
   k.style.display = k.style.display === "block" ? "none" : "block";
 };
-async function saveOrder(silent) {
-  if (!S.pdf) return;
-  const r = await api("pdf_order_save", { path: S.path, name: S.pdf, order: S.items.map(i => i.rel) });
-  if (!r.ok) { toast(r.error || "Could not save order", "error", 3500); return; }
-  S.loaded = S.items.map(i => i.rel).join("\n");
+async function savePdf() {
+  if (!S.pdf || S.building) return;
+  S.building = true;
+  S.buildOrder = S.items.map(i => i.rel).join("\n");
+  $("#roSave").textContent = "Building…";
+  $("#sidePrimary").textContent = "Building…";
+  updateBar();
+  const r = await api("pdf_build_one", { path: S.path, name: S.pdf, order: S.items.map(i => i.rel) });
+  if (!r.ok) {
+    S.building = false;
+    $("#roSave").textContent = "💾 Save PDF";
+    $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
+    toast(r.error || "Could not build PDF", "error", 4000);
+    updateBar();
+  }
+}
+function resetOrder() {  // local only: back to built-in newspaper order, undoable
   const p = S.plan.find(x => x.name === S.pdf);
-  if (p) { p.custom = true; p.images = S.items.slice(); }
-  renderPdfList(); updateBar();
-  if (!silent) toast("Order saved ✓ — Make PDFs will use it", "ok", 2500);
+  if (!p) return;
+  if (commit(p.images.slice(), { select: [0], scrollTo: 0 }))
+    toast("Back to newspaper order (undoable)", "ok", 1800);
+  else toast("Already in newspaper order", "", 1500);
 }
-async function resetOrder() {
-  if (!S.pdf || !confirm("Reset this PDF to the default newspaper order?")) return;
-  const r = await api("pdf_order_reset", { path: S.path, name: S.pdf });
-  if (!r.ok) { toast(r.error || "Could not reset", "error", 3500); return; }
-  toast("Back to newspaper order ✓", "ok", 2000);
-  S.planPath = ""; S.loaded = S.items.map(i => i.rel).join("\n"); loadPlan();
-}
-$("#roSave").onclick = () => saveOrder(false);
+$("#roSave").onclick = savePdf;
 $("#roReset").onclick = resetOrder;
+$("#roOpen").onclick = async () => {
+  const out = S.path.replace(/[\/]+$/, "") + "/OutputPDF";
+  let x = await api("pdf_open", { path: out });
+  if (!x.ok) x = await api("pdf_open", { path: S.path });
+  if (!x.ok) toast(x.error, "error", 3000);
+};
 $("#roZoom").onchange = () => { S.zoom = +$("#roZoom").value; persistUI(); applyMode(); };
 /* keyboard shortcuts: never fire while typing, never hijack Ctrl+T etc. */
 document.addEventListener("keydown", e => {
@@ -1705,7 +1551,7 @@ document.addEventListener("keydown", e => {
   const ae = document.activeElement;
   const inField = ae && (/INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable);
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); if (dirty()) saveOrder(false); return; }
+  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); savePdf(); return; }
   if (inField) return;
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
@@ -1771,7 +1617,7 @@ async function loadSettings(force) {
   $("#cReset").onclick = async () => {
     if (!confirm("Reset PDF settings to defaults?")) return;
     await api("pdf_config_reset"); S.settingsLoaded = false; await loadSettings(true);
-    S.planPath = ""; loadDays(); preview(); loadPlan();
+    S.planPath = ""; loadDays(); loadPlan();
     toast("Reset ✓", "ok", 1500);
   };
   $("#cSave").onclick = async () => {
@@ -1786,13 +1632,13 @@ async function loadSettings(force) {
       base_root: $("#cBase").value.trim() };
     const x = await api("pdf_config_save", { cfg });
     toast(x.ok ? "Saved ✓" : "Could not save", x.ok ? "ok" : "error", 2000);
-    if (x.ok) { S.planPath = ""; loadDays(); preview(); loadPlan(); }
+    if (x.ok) { S.planPath = ""; loadDays(); loadPlan(); }
   };
 }
 
 /* ---------- quit + startup ---------- */
 $("#quitBtn").onclick = async () => {
-  if (dirty() && !S.autosave && !confirm("You have unsaved order changes. Quit anyway?")) return;
+  if (dirty() && !confirm("You reordered pages but haven't saved the PDF yet. Quit anyway?")) return;
   if (!confirm("Close PDF Maker?")) return;
   try { await fetch("/api/pdf_quit", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" }); } catch (_) {}
   document.body.innerHTML = "<div style='padding:48px;font-family:-apple-system,'Segoe UI',sans-serif'><h2>PDF Maker closed.</h2><p>You can close this window.</p></div>";
@@ -1804,12 +1650,11 @@ $("#quitBtn").onclick = async () => {
   $("#roZoom").value = String(S.zoom);
   S.mode = ui.mode === "grid" ? "grid" : "list";
   if (ui.last_pdf) S.pdf = ui.last_pdf;
-  S.autosave = !!ui.autosave; $("#roAuto").checked = S.autosave;
   await loadDays();
   const startPath = (ui.last_path && ui.last_path.trim()) || (S.days[0] ? S.days[0].path : S.today);
   setPath(startPath, false);
-  preview(); loadPlan(); loadSettings(false); poll();
-  go(["make", "order", "set"].includes(ui.last_tab) ? ui.last_tab : "make");
+  loadPlan(); loadSettings(false); poll();
+  go(ui.last_tab === "set" ? "set" : "order");
 })();
 </script>
 </body></html>
@@ -1818,7 +1663,7 @@ TOOL = Tool()
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "PDFMaker/1.0"
+    server_version = "PDFMaker/" + VERSION
 
     def log_message(self, *args):  # keep the console clean
         pass
