@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -1170,15 +1170,17 @@ input[type=checkbox]{accent-color:var(--pri);width:16px;height:16px;flex:none}
 kbd{background:#f5f5f7;border:1px solid rgba(0,0,0,.14);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:12.5px;font-weight:600}
 /* ---------- page viewer ---------- */
 #roScroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:20px 22px 48px;scroll-behavior:auto}
-#roPages{margin:0 auto}
+#roPages{margin:0 auto;position:relative}
 #roPages.mode-list{display:flex;flex-direction:column;align-items:center;gap:24px;max-width:980px}
 #roPages.mode-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--col,230px),100%),1fr));gap:18px;max-width:1500px;align-items:start}
 .pg{background:#fff;border-radius:12px;box-shadow:var(--page-shadow);outline:none;position:relative;content-visibility:auto;contain-intrinsic-size:auto 640px;transition:box-shadow .18s;cursor:grab;touch-action:none}
 .mode-list .pg{width:var(--zoomw,100%)}
 .mode-grid .pg{width:100%;contain-intrinsic-size:auto 340px}
-.pg:focus,.pg.sel{box-shadow:0 0 0 3px var(--pri),var(--page-shadow)}
-.pg.multi{box-shadow:0 0 0 3px #bf5af2,var(--page-shadow)}
-.pg.match{box-shadow:0 0 0 3px #ff9f0a,var(--page-shadow)}
+/* One colour language: blue = selected / drop position, pale blue =
+   search match, brief green flash = move/save succeeded. Nothing else. */
+.pg.match{box-shadow:0 0 0 2px rgba(0,113,227,.45),var(--page-shadow)}
+.pg:focus-visible,.pg.sel,.pg.multi,.pg.marquee-hit{box-shadow:0 0 0 3px var(--pri),var(--page-shadow)}
+.pg.marquee-hit .pg-imgwrap::after{content:"";position:absolute;inset:0;background:rgba(0,113,227,.13);pointer-events:none;z-index:2}
 .pg.flash{animation:flash 1.1s ease}
 @keyframes flash{0%,55%{box-shadow:0 0 0 5px #30d158,var(--page-shadow)}100%{box-shadow:var(--page-shadow)}}
 .pg.drag-src{opacity:.25}
@@ -1196,8 +1198,7 @@ kbd{background:#f5f5f7;border:1px solid rgba(0,0,0,.14);border-bottom-width:2px;
 .pg-img{width:100%;height:auto;display:block;opacity:0;transition:opacity .3s;pointer-events:none}
 .mode-grid .pg-img{height:100%;object-fit:cover;object-position:top}
 .pg-img.loaded{opacity:1}
-.pg-skel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:13.5px;background:linear-gradient(100deg,#f5f5f7 40%,#ececf0 50%,#f5f5f7 60%);background-size:200% 100%;animation:shimmer 1.4s infinite}
-@keyframes shimmer{to{background-position:-200% 0}}
+.pg-skel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:13.5px;background:#f5f5f7}
 .pg-err{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:var(--bad);font-size:14px;background:#fff5f5;padding:20px;text-align:center}
 /* placeholder + drag ghost: you see the image you hold AND where it lands */
 .pg-placeholder{border:2.5px dashed var(--pri);border-radius:12px;background:rgba(0,113,227,.07);display:flex;align-items:center;justify-content:center;min-height:120px}
@@ -1207,8 +1208,12 @@ kbd{background:#f5f5f7;border:1px solid rgba(0,0,0,.14);border-bottom-width:2px;
 #dragGhost img{width:100%;display:block;max-height:46vh;object-fit:cover;object-position:top}
 #dragGhost .g-head{display:flex;align-items:center;gap:8px;padding:7px 11px;background:rgba(251,251,253,.96);border-bottom:1px solid var(--border);font-size:12.5px}
 #dragGhost .g-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
-#dragGhost .g-count{background:#bf5af2;color:#fff;font-weight:700;border-radius:980px;padding:2px 10px;font-size:12.5px;white-space:nowrap}
+#dragGhost .g-count{background:var(--pri);color:#fff;font-weight:700;border-radius:980px;padding:2px 10px;font-size:12.5px;white-space:nowrap}
 #dragGhost::after{content:"";position:absolute;inset:0;border-radius:12px;box-shadow:inset 0 0 0 2px rgba(0,113,227,.55)}
+.pg-hitbox{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;background:transparent;z-index:1}
+#marquee{position:fixed;z-index:70;pointer-events:none;border:1.5px solid var(--pri);border-radius:4px;background:rgba(0,113,227,.14);box-shadow:0 0 0 1px rgba(255,255,255,.35) inset}
+body.marqueeing{user-select:none;-webkit-user-select:none;cursor:crosshair!important}
+body.marqueeing *{cursor:crosshair!important}
 body.dragging-pages{user-select:none;-webkit-user-select:none;cursor:grabbing!important}
 body.dragging-pages *{cursor:grabbing!important}
 #toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
@@ -1309,7 +1314,7 @@ html,body{overflow-x:hidden}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.2</div></div></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.3</div></div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -1393,8 +1398,11 @@ html,body{overflow-x:hidden}
             <td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save PDF (build it)</td></tr>
         <tr><td><kbd>/</kbd></td><td>Search pages (Enter = next match)</td>
             <td><kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click</td><td>Multi-select, move as a group</td></tr>
-        <tr><td><kbd>Esc</kbd></td><td>Cancel a drag</td>
+        <tr><td>Drag empty space</td><td>Select many pages at once (Shift/Ctrl+drag adds)</td>
+            <td>Click empty space</td><td>Clear selection</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Cancel a drag / selection</td>
             <td colspan="2" class="sub">Drag any page by its image or header — the page image follows your cursor and the dashed gap shows where it will land. Command box: <b>69&gt;1</b> sends page 69 to position 1.</td></tr>
+        <tr><td colspan="4" class="sub"><b>Colours:</b> <span style="color:var(--pri);font-weight:700">blue ring</span> = selected &nbsp;·&nbsp; <span style="color:var(--pri);font-weight:700">dashed blue gap</span> = where the page will land &nbsp;·&nbsp; pale blue ring = search match &nbsp;·&nbsp; <span style="color:#248a3d;font-weight:700">brief green flash</span> = move/save done.</td></tr>
       </table>
     </div>
     <div id="roScroll"><div id="roPages" class="mode-list"></div></div>
@@ -1456,6 +1464,52 @@ function insertionIndex(rects, x, y, grid) {
   }
   return rects.length;
 }
+/* Insertion from invisible image HITBOXES (exact displayed image bounds,
+   not the whole card): nearest hitbox wins, so gaps snap to the closest
+   page; before/after from the pointer vs that hitbox's centre.
+   Hysteresis: crossing into the neighbouring slot needs `margin` px
+   past the centre, so the placeholder can't flicker on a boundary. */
+function hitboxInsertionIndex(rects, x, y, grid, prev, margin) {
+  if (!rects.length) return 0;
+  margin = margin == null ? 12 : margin;
+  let best = 0, bestD = Infinity;
+  rects.forEach((r, k) => {
+    const dx = Math.max(r.left - x, 0, x - (r.left + r.width));
+    const dy = Math.max(r.top - y, 0, y - (r.top + r.height));
+    const d = dx * dx + dy * dy;
+    if (d < bestD) { bestD = d; best = k; }
+  });
+  const r = rects[best], cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let raw;
+  if (grid && y > r.top + r.height) {
+    /* Below a row (gap or under the grid): land at that row's end,
+       which is also the next row's start. */
+    raw = best + 1;
+    while (raw < rects.length && Math.abs(rects[raw].top - r.top) < 4) raw++;
+  } else if (grid && y < r.top) {
+    raw = best;
+    while (raw > 0 && Math.abs(rects[raw - 1].top - r.top) < 4) raw--;
+  } else {
+    raw = best + ((grid ? x > cx : y > cy) ? 1 : 0);
+  }
+  if (prev == null || raw === prev || Math.abs(raw - prev) !== 1) return raw;
+  const c = rects[Math.min(raw, prev)];
+  const ccx = c.left + c.width / 2, ccy = c.top + c.height / 2;
+  const useX = grid && Math.abs(y - ccy) <= c.height / 2;
+  const pos = useX ? x : y, centre = useX ? ccx : ccy;
+  if (raw > prev && pos < centre + margin) return prev;
+  if (raw < prev && pos > centre - margin) return prev;
+  return raw;
+}
+function rectsIntersect(a, b) {
+  return a.left < b.left + b.width && a.left + a.width > b.left
+      && a.top < b.top + b.height && a.top + a.height > b.top;
+}
+function marqueeIndices(rects, box) {
+  const out = [];
+  rects.forEach((r, k) => { if (rectsIntersect(r, box)) out.push(k); });
+  return out;
+}
 /* ===== helpers ===== */
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -1483,7 +1537,7 @@ const S = {
   building: false, builtSet: new Set(), buildOrder: "",
   plan: [], planPath: "", pdf: null, items: [], loaded: "",
   zoom: 100, mode: "list", sel: -1, selSet: new Set(), anchor: -1,
-  undo: [], redo: [], searchIdx: -1, dragging: false,
+  undo: [], redo: [], searchIdx: -1, dragging: false, marquee: false,
   cfg: null, settingsLoaded: false,
   update: null, updateToasted: "", updateRetryAt: 0,
 };
@@ -1578,6 +1632,7 @@ async function poll() {
           S.builtSet.add(ev.pdf);
           if (wasMine && ev.pdf === S.pdf) S.loaded = S.buildOrder;  // on-screen order is now the built PDF
           toast("PDF saved ✓ " + ev.msg + " (" + ev.secs + "s)", "ok", 3500);
+          if (wasMine && ev.pdf === S.pdf) flashPages(selectedIndices());
           loadDays();
         } else toast(ev.msg || "Build failed", "error", 4500);
         renderPdfList(); updateBar();
@@ -1733,7 +1788,7 @@ function buildPages() {
     const pg = document.createElement("div");
     pg.className = "pg"; pg.tabIndex = 0; pg.dataset.rel = it.rel;
     pg.innerHTML = `
-      <div class="pg-head" title="Drag to move · Ctrl/Shift+click to multi-select">
+      <div class="pg-head" title="Drag to move · Ctrl/Shift+click or drag empty space to multi-select">
         <span class="pg-num"></span>
         <span class="pg-name" title="${esc(it.file)}">${esc(it.file)}<br><span class="src">${esc(it.source)}</span></span>
         <span class="pg-act">
@@ -1747,12 +1802,14 @@ function buildPages() {
       <div class="pg-imgwrap">
         <div class="pg-skel">Loading page…</div>
         <img class="pg-img" alt="${esc(it.file)}" draggable="false">
+        <div class="pg-hitbox" aria-hidden="true"></div>
       </div>`;
     pageEls.set(it.rel, pg);
     wrap.appendChild(pg);
     wirePage(pg, it);
   });
   applyMode(); syncDom(); observeImages();
+  requestAnimationFrame(sizeAllHitboxes);
 }
 function idxOfRel(rel) { return S.items.findIndex(i => i.rel === rel); }
 function syncDom() {
@@ -1764,15 +1821,22 @@ function syncDom() {
     wrap.appendChild(pg);  // re-append in order; nodes/images preserved
     pg.dataset.i = i;
     $(".pg-num", pg).textContent = "Page " + (i + 1);
-    pg.classList.toggle("sel", i === S.sel && S.selSet.size <= 1);
-    pg.classList.toggle("multi", S.selSet.has(i) && S.selSet.size > 1);
   });
   scroller.scrollTop = keep;
+  paintSelection();
   updateBar();
+}
+function paintSelection(hitSet) {
+  S.items.forEach((it, i) => {
+    const pg = pageEls.get(it.rel); if (!pg) return;
+    pg.classList.toggle("sel", S.selSet.has(i));
+    pg.classList.toggle("multi", S.selSet.has(i) && S.selSet.size > 1);
+    pg.classList.toggle("marquee-hit", !!(hitSet && hitSet.has(i)));
+  });
 }
 function updateBar() {
   $("#roCount").textContent = S.pdf ? S.items.length + " pages" +
-    (S.selSet.size > 1 ? " · " + S.selSet.size + " selected" : "") : "";
+    (S.selSet.size ? " · " + S.selSet.size + " selected" : "") : "";
   $("#roDirty").textContent = S.building ? "● Building…" : dirty() ? "● Reordered — not built yet"
     : (S.pdf && S.builtSet.has(S.pdf) ? "✓ PDF built" : "");
   $("#roSave").disabled = !S.pdf || S.building;
@@ -1787,7 +1851,40 @@ function applyMode() {
   wrap.style.setProperty("--zoomw", S.zoom + "%");
   wrap.style.setProperty("--col", (S.zoom === 50 ? 170 : S.zoom === 75 ? 230 : 300) + "px");
   $$("#roMode button").forEach(b => b.classList.toggle("on", b.dataset.m === S.mode));
+  requestAnimationFrame(sizeAllHitboxes);  // zoom/mode changed image bounds
   observeImages();
+}
+/* Invisible hitbox per page, sized from the image's real dimensions so
+   it matches the displayed image exactly (list: full width, height from
+   natural aspect; grid: image fills/crops the cell, so cell bounds). */
+function sizeHitbox(pg) {
+  const hb = $(".pg-hitbox", pg), img = $(".pg-img", pg), wrapEl = $(".pg-imgwrap", pg);
+  if (!hb || !wrapEl) return;
+  if (S.mode !== "grid" && img && img.naturalWidth > 0 && wrapEl.clientWidth > 0) {
+    hb.style.left = "0px"; hb.style.top = "0px";
+    hb.style.width = wrapEl.clientWidth + "px";
+    hb.style.height = Math.round(wrapEl.clientWidth * img.naturalHeight / img.naturalWidth) + "px";
+  } else {
+    hb.style.left = "0px"; hb.style.top = "0px";
+    hb.style.width = "100%"; hb.style.height = "100%";
+  }
+}
+function sizeAllHitboxes() { pageEls.forEach(sizeHitbox); }
+let hitboxResizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(hitboxResizeTimer);
+  hitboxResizeTimer = setTimeout(sizeAllHitboxes, 120);
+});
+/* Hitbox rect in client coords from LAYOUT offsets (not transformed
+   rects), so FLIP slide animations never pollute drag targeting. */
+function hitboxRect(pg) {
+  const hb = $(".pg-hitbox", pg);
+  const wr = $("#roPages").getBoundingClientRect();
+  const left = wr.left + pg.offsetLeft + (hb ? hb.offsetLeft : 0);
+  const top = wr.top + pg.offsetTop + (hb ? hb.offsetTop : 0);
+  const width = hb ? hb.offsetWidth : pg.offsetWidth;
+  const height = hb ? hb.offsetHeight : pg.offsetHeight;
+  return { left, top, width, height, right: left + width, bottom: top + height };
 }
 /* image loading: binary /img, eager first pages, IO on the visible card
    with the viewer as root, fallback timer, error + retry (never infinite) */
@@ -1800,7 +1897,7 @@ function loadImg(pg) {
   let tries = 0;
   const attempt = () => {
     img.onload = () => {
-      img.dataset.state = "done"; img.classList.add("loaded");
+      img.dataset.state = "done"; img.classList.add("loaded"); sizeHitbox(pg);
       const sk = $(".pg-skel", pg); if (sk) sk.remove();
       const er = $(".pg-err", pg); if (er) er.remove();
     };
@@ -1880,10 +1977,17 @@ function sendSelected(to, label) {
     toast((label || "Moved") + " → page " + (first + 1), "ok", 1600);
 }
 function sendPage(from, to) {
-  if (from === to) { scrollToPage(to, true); return; }
+  if (from === to) { scrollToPage(to, false); return; }
   const newItems = moveIndices(S.items, [from], to);
   if (commit(newItems, { select: [to], scrollTo: to, flash: true }))
     toast("Page " + (from + 1) + " → position " + (to + 1), "ok", 1800);
+}
+function flashPages(indices) {
+  indices.forEach(i => {
+    const it = S.items[i]; if (!it) return;
+    const pg = pageEls.get(it.rel); if (!pg) return;
+    pg.classList.remove("flash"); void pg.offsetWidth; pg.classList.add("flash");
+  });
 }
 function scrollToPage(i, flash) {
   const it = S.items[i]; if (!it) return;
@@ -1891,7 +1995,7 @@ function scrollToPage(i, flash) {
   loadImg(pg);
   pg.scrollIntoView({ behavior: "smooth", block: "center" });
   pg.focus({ preventScroll: true });
-  if (flash) { pg.classList.remove("flash"); void pg.offsetWidth; pg.classList.add("flash"); }
+  if (flash) flashPages([i]);
 }
 function select(i, ev) {
   if (ev && (ev.ctrlKey || ev.metaKey)) {
@@ -1976,8 +2080,8 @@ function startDrag(e, pg, it) {
       "→ Page " + (targetIdx + 1) + (group.length > 1 ? "–" + (targetIdx + group.length) : "");
   }
   function updateTarget() {
-    const rects = others().map(el => el.getBoundingClientRect());
-    const t = insertionIndex(rects, lastX, lastY, S.mode === "grid");
+    const rects = others().map(hitboxRect);
+    const t = hitboxInsertionIndex(rects, lastX, lastY, S.mode === "grid", targetIdx);
     if (t !== targetIdx) { targetIdx = t; placePlaceholder(); }
   }
   function moveGhost() {
@@ -2072,6 +2176,111 @@ function startDrag(e, pg, it) {
   document.addEventListener("pointercancel", onCancel);
   document.addEventListener("keydown", onKey, true);
 }
+/* ---- marquee drag-selection: drag on EMPTY viewer background draws a
+   blue selection rectangle; pages whose hitboxes intersect it light up
+   live and are selected on release. Shift/Ctrl+drag adds to the current
+   selection; plain drag replaces; click empty space clears; Esc cancels.
+   Starting on a page still starts the move-drag (wirePage/startDrag). ---- */
+function startMarquee(e) {
+  if (e.button !== 0 || S.dragging || S.marquee || !S.items.length) return;
+  if (e.target.closest(".pg,button,input,select,a,.card")) return;
+  const scroller = $("#roScroll");
+  const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+  const baseSel = new Set(S.selSet), baseOne = S.sel, baseAnchor = S.anchor;
+  /* Anchor in CONTENT coords so the box stays glued to the pages while
+     auto-scrolling. */
+  const startCX = e.clientX + scroller.scrollLeft;
+  const startCY = e.clientY + scroller.scrollTop;
+  let lastX = e.clientX, lastY = e.clientY;
+  let active = false, cancelled = false, raf = 0, box = null;
+  function boxRect() {
+    const x2 = lastX + scroller.scrollLeft, y2 = lastY + scroller.scrollTop;
+    return { left: Math.min(startCX, x2) - scroller.scrollLeft,
+             top: Math.min(startCY, y2) - scroller.scrollTop,
+             width: Math.abs(x2 - startCX), height: Math.abs(y2 - startCY) };
+  }
+  function paint() {
+    if (!box) return;
+    const b = boxRect();
+    box.style.left = b.left + "px"; box.style.top = b.top + "px";
+    box.style.width = b.width + "px"; box.style.height = b.height + "px";
+    const rects = S.items.map(it => hitboxRect(pageEls.get(it.rel)));
+    const hit = new Set(marqueeIndices(rects, b));
+    S.selSet = new Set([...baseSel, ...hit]);
+    if (!additive) S.selSet = hit;
+    S.sel = S.selSet.size ? Math.min(...S.selSet) : -1;
+    S.anchor = S.sel;
+    paintSelection(hit); updateBar();
+  }
+  function autoScroll() {
+    if (!active) return;
+    const vr = scroller.getBoundingClientRect();
+    const edge = 90, maxSpeed = 42;
+    let v = 0;
+    if (lastY < vr.top + edge) v = -maxSpeed * Math.min(1, (vr.top + edge - lastY) / edge);
+    else if (lastY > vr.bottom - edge) v = maxSpeed * Math.min(1, (lastY - (vr.bottom - edge)) / edge);
+    if (v) { scroller.scrollTop += v; paint(); }
+    raf = requestAnimationFrame(autoScroll);
+  }
+  function activate() {
+    active = true; S.marquee = true;
+    box = document.createElement("div"); box.id = "marquee";
+    document.body.appendChild(box);
+    document.body.classList.add("marqueeing");
+    paint();
+    raf = requestAnimationFrame(autoScroll);
+  }
+  function cleanup() {
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onUp);
+    document.removeEventListener("pointercancel", onCancel);
+    document.removeEventListener("keydown", onKey, true);
+    cancelAnimationFrame(raf);
+    if (box) box.remove();
+    document.body.classList.remove("marqueeing");
+    S.marquee = false;
+  }
+  function restore() {
+    S.selSet = baseSel; S.sel = baseOne; S.anchor = baseAnchor;
+    paintSelection(); updateBar();
+  }
+  function onMove(ev) {
+    lastX = ev.clientX; lastY = ev.clientY;
+    if (!active) {
+      if (Math.hypot(ev.clientX + scroller.scrollLeft - startCX,
+                     ev.clientY + scroller.scrollTop - startCY) < 5) return;
+      activate();
+    }
+    ev.preventDefault(); paint();
+  }
+  function onUp() {
+    const wasActive = active;
+    cleanup();
+    if (cancelled) { restore(); return; }
+    if (!wasActive) {  // plain click on empty space clears (additive: keep)
+      if (!additive) {
+        S.selSet = new Set(); S.sel = -1; S.anchor = -1;
+        paintSelection(); updateBar();
+      }
+      return;
+    }
+    paintSelection(); updateBar();
+    if (S.selSet.size > 1)
+      toast(S.selSet.size + " pages selected — drag any of them, or ⤒ Top / ⤓ Bottom", "", 2200);
+  }
+  function onCancel() { cancelled = true; cleanup(); restore(); }
+  function onKey(ev) {
+    if (ev.key === "Escape" && active) {
+      ev.preventDefault(); ev.stopPropagation();
+      cancelled = true; cleanup(); restore(); toast("Selection cancelled", "", 1200);
+    }
+  }
+  document.addEventListener("pointermove", onMove);
+  document.addEventListener("pointerup", onUp);
+  document.addEventListener("pointercancel", onCancel);
+  document.addEventListener("keydown", onKey, true);
+}
+$("#roScroll").addEventListener("pointerdown", startMarquee);
 function setMode(m) {
   if (m === S.mode) return;
   S.mode = m; persistUI(); applyMode();
@@ -2116,7 +2325,7 @@ $("#roJump").addEventListener("keydown", e => {
   if (e.key !== "Enter") return;
   const n = parseInt($("#roJump").value, 10);
   if (!(n >= 1 && n <= S.items.length)) { toast("Page must be 1–" + S.items.length, "warn", 2000); return; }
-  select(n - 1); scrollToPage(n - 1, true);
+  select(n - 1); scrollToPage(n - 1, false);
 });
 function searchHits() {
   const q = $("#roSearch").value.trim().toLowerCase();
@@ -2136,7 +2345,7 @@ $("#roSearch").addEventListener("keydown", e => {
   const hits = searchHits();
   if (!hits.length) { toast("No matching page", "warn", 1800); return; }
   const next = hits.find(i => i > S.searchIdx) ?? hits[0];
-  S.searchIdx = next; select(next); scrollToPage(next, true);
+  S.searchIdx = next; select(next); scrollToPage(next, false);
 });
 $("#roKeysBtn").onclick = () => {
   const k = $("#roKeys");
@@ -2176,7 +2385,7 @@ $("#roOpen").onclick = async () => {
 $("#roZoom").onchange = () => { S.zoom = +$("#roZoom").value; persistUI(); applyMode(); };
 /* keyboard shortcuts: never fire while typing, never hijack Ctrl+T etc. */
 document.addEventListener("keydown", e => {
-  if (S.tab !== "order" || S.dragging) return;
+  if (S.tab !== "order" || S.dragging || S.marquee) return;
   const ae = document.activeElement;
   const inField = ae && (/INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable);
   const mod = e.ctrlKey || e.metaKey;
@@ -2235,8 +2444,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.2 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.2")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.3 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.3")}</p>
       <button class="btn small" id="cUpd">Check for updates</button></div>
    </div>
    <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>

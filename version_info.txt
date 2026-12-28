@@ -1,0 +1,35 @@
+# Windows version-info resource for PDFMaker.exe (PyInstaller --version-file).
+# Gives the EXE a proper Properties > Details tab (product, company,
+# version) instead of blank metadata, which also reduces antivirus
+# false positives on the unsigned build. Keep FileVersion/ProductVersion
+# in step with VERSION in pdfmaker.py and the repo-root VERSION file.
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 2, 3, 0),
+    prodvers=(1, 2, 3, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0),
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        "040904B0",
+        [
+          StringStruct("CompanyName", "toorturay-blip"),
+          StringStruct("FileDescription", "PDF Maker - reorder news pages and build the PDF"),
+          StringStruct("FileVersion", "1.2.3"),
+          StringStruct("InternalName", "PDFMaker"),
+          StringStruct("LegalCopyright", "Copyright (c) toorturay-blip"),
+          StringStruct("OriginalFilename", "PDFMaker.exe"),
+          StringStruct("ProductName", "PDF Maker"),
+          StringStruct("ProductVersion", "1.2.3"),
+        ],
+      )
+    ]),
+    VarFileInfo([VarStruct("Translation", [1033, 1200])]),
+  ],
+)

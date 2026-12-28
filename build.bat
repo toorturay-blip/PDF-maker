@@ -48,11 +48,10 @@ if errorlevel 1 (
 )
 echo.
 
-rem --- Build the single-file exe (icon used if present) ---
-set "ICON="
-if exist "icon.ico" set "ICON=--icon icon.ico"
+rem --- Build the single-file exe via pdfmaker.spec (icon + version info
+rem --- embedded, UPX disabled to avoid antivirus false positives) ---
 echo Building dist\PDFMaker.exe ... this can take a minute.
-".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --windowed --name PDFMaker --collect-all webview %ICON% pdfmaker.py
+".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean pdfmaker.spec
 if errorlevel 1 (
     echo [ERROR] PyInstaller build failed. See the messages above.
     pause

@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.2.2
+# PDF Maker (standalone) — v1.2.3
 
 ## ⬇ Download the Windows app
 
@@ -6,7 +6,34 @@
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
 
-## Automatic updates (v1.2.2+)
+## Antivirus says "virus detected"? (false positive)
+
+**PDFMaker.exe is not a virus.** It is a Python app packed into a single
+EXE with PyInstaller, and it is **not code-signed** (there is no signing
+certificate), so some antivirus programs flag it heuristically — a very
+common false positive for unsigned PyInstaller one-file apps. The source
+is fully open in this repo (`pdfmaker.py`), and the EXE is built in the
+open by GitHub Actions from that source.
+
+What to do:
+
+- **Windows SmartScreen** ("Windows protected your PC"): click
+  **More info → Run anyway**.
+- **Windows Defender / other antivirus quarantined it:** restore the file
+  from quarantine/protection history and add an exclusion/allowlist entry
+  for `PDFMaker.exe` (or its folder).
+- **Report the false positive to Microsoft** so future builds stop being
+  flagged: submit the file at
+  <https://www.microsoft.com/wdsi/filesubmission> (choose "I believe this
+  file should not be detected"). Other vendors have similar submission
+  pages.
+- The build embeds a proper Windows **version-info resource**
+  (Properties → Details: PDF Maker, version, company) and is built
+  **without UPX packing** — both reduce false-positive detections.
+  Code signing would remove most warnings entirely, but needs a paid
+  certificate, so for now SmartScreen's "Run anyway" is expected.
+
+## Automatic updates (v1.2.3+)
 
 Install once — after that the app updates itself. On startup it checks the
 `VERSION` file in this repo; if a newer version exists, it downloads the new
@@ -45,6 +72,21 @@ you were reordering, loaded page images, and scroll positions are kept.
 Reopening the app always opens **today's** day folder by default (not the last one you viewed); if today's folder doesn't exist yet it says so clearly instead of opening an older day. PDF choice, tab, zoom and view mode are remembered. If you
 reorder and try to switch PDF/day or quit without saving, the app asks
 first — an unbuilt reorder is never silently kept or applied later.
+
+## Selecting & dragging pages (v1.2.3)
+
+- **Drag on empty space** in the viewer to draw a blue selection box —
+  every page it touches is selected (Shift/Ctrl+drag adds to the current
+  selection, click empty space clears, Esc cancels). Selected pages move
+  as one group: drag any of them, or use ⤒ Top / ⤓ Bottom / arrow keys.
+- Each page has an **invisible hitbox exactly the size of its image**
+  (from the image's real dimensions). Drop targeting uses these hitboxes
+  with nearest-page snapping in the gaps, so the dashed blue gap lands
+  where you point — no flicker on boundaries.
+- **Colours, simplified:** blue ring = selected, dashed blue gap = where
+  the page will land, pale blue ring = search match, brief green flash =
+  move/save done. (The old magenta multi-select and orange search rings
+  are gone.)
 
 ## New Apple-style UI (latest)
 
