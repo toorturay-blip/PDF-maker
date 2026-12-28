@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -535,7 +535,7 @@ def _prune_preview_cache(limit=3000):
 # anything. URLs are hardcoded to the one repo; HTTPS only.
 # ---------------------------------------------------------------------------
 def parse_version(text):
-    """'1.2.3' -> (1, 2, 3); anything else -> None."""
+    """'1.2.4' -> (1, 2, 4); anything else -> None."""
     m = re.fullmatch(r"\s*v?(\d+)\.(\d+)\.(\d+)\s*", str(text or ""))
     return tuple(int(g) for g in m.groups()) if m else None
 
@@ -1314,7 +1314,7 @@ html,body{overflow-x:hidden}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.3</div></div></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.4</div></div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -2444,8 +2444,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.3 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.3")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.4 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.4")}</p>
       <button class="btn small" id="cUpd">Check for updates</button></div>
    </div>
    <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>

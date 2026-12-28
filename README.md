@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.2.3
+# PDF Maker (standalone) — v1.2.4
 
 ## ⬇ Download the Windows app
 
@@ -33,7 +33,7 @@ What to do:
   Code signing would remove most warnings entirely, but needs a paid
   certificate, so for now SmartScreen's "Run anyway" is expected.
 
-## Automatic updates (v1.2.3+)
+## Automatic updates (v1.2.0+)
 
 Install once — after that the app updates itself. On startup it checks the
 `VERSION` file in this repo; if a newer version exists, it downloads the new
