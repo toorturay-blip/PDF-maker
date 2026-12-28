@@ -1,10 +1,24 @@
-# PDF Maker (standalone) — v1.1.1
+# PDF Maker (standalone) — v1.2.0
 
 ## ⬇ Download the Windows app
 
 **[Download PDFMaker.exe](https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe)** — no installation, just double-click to run.
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
+
+## Automatic updates (v1.2.0+)
+
+Install once — after that the app updates itself. On startup it checks the
+`VERSION` file in this repo; if a newer version exists, it downloads the new
+`PDFMaker.exe`, swaps it in, and restarts automatically. You never download
+or replace a file manually. If you have reordered pages but not saved the
+PDF yet, the update waits until you Save PDF, so no work is lost. Settings →
+**Check for updates** forces a check anytime.
+
+**Releasing a new version:** bump `VERSION` in `pdfmaker.py` *and* the
+repo-root `VERSION` file to the same new number, then push to `main`.
+GitHub Actions rebuilds the EXE, and every installed copy updates itself on
+next launch.
 
 
 **Simple flow: today's news opens by default → pick a PDF → reorder its pages → Save PDF.** Use **Browse…** or the Recent days chips to open another day.

@@ -23,6 +23,10 @@ import threading
 import datetime as _dt
 import base64
 import hashlib
+import subprocess
+import tempfile
+import urllib.request
+import urllib.error
 import concurrent.futures
 
 def _config_dir():
@@ -44,7 +48,14 @@ def _default_base_root():
     return docs if os.path.isdir(docs) else os.path.expanduser("~")
 
 
-VERSION = "1.1.1"
+# To release a new version: bump VERSION here AND the VERSION file in the
+# repo root to the same number, then push. Installed EXEs check that file
+# on startup and update themselves — users never download a file manually.
+VERSION = "1.2.0"
+APP_VERSION = VERSION
+UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
+UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
+UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 CONFIG_FILE = os.path.join(_config_dir(), "pdfmaker_config.json")
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png")
@@ -78,6 +89,7 @@ DEFAULT_CONFIG = {
     "manual_quality": 65,
     "base_root": "",  # archive root (YYYY/Month/DD-MM-YYYY); "" = Documents
     "ui_state": {},   # PDF / tab / zoom / mode; day always defaults to today
+    "update_state": {},  # last auto-update attempt {version, time} (loop guard)
 }
 
 
@@ -371,6 +383,137 @@ def _prune_preview_cache(limit=3000):
     except OSError:
         pass
 
+# ---------------------------------------------------------------------------
+# Automatic self-update (installed EXE only).
+# On startup the app fetches the repo-root VERSION file; if it is newer than
+# APP_VERSION, the new PDFMaker.exe is downloaded from the fixed GitHub
+# Release URL, verified, and a tiny detached updater script waits for this
+# process to exit, swaps the EXE (keeping a .bak until the swap succeeds),
+# and relaunches. Dev/non-frozen runs only report — they never replace
+# anything. URLs are hardcoded to the one repo; HTTPS only.
+# ---------------------------------------------------------------------------
+def parse_version(text):
+    """'1.2.3' -> (1, 2, 3); anything else -> None."""
+    m = re.fullmatch(r"\s*v?(\d+)\.(\d+)\.(\d+)\s*", str(text or ""))
+    return tuple(int(g) for g in m.groups()) if m else None
+
+
+def is_newer(remote, current=APP_VERSION):
+    r, c = parse_version(remote), parse_version(current)
+    return bool(r and c and r > c)
+
+
+def _is_frozen():
+    return bool(getattr(sys, "frozen", False))
+
+
+def _fetch_remote_version():
+    """Latest released version string from GitHub, or None (offline etc.)."""
+    url = UPDATE_VERSION_URL + "?t=" + str(int(time.time()))  # cache-bust
+    req = urllib.request.Request(url, headers={"User-Agent": "PDFMaker/" + APP_VERSION})
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        return resp.read(64).decode("utf-8", "replace").strip()
+
+
+def _download_exe(dest, progress_cb=None):
+    """Stream the release EXE to dest; verify size + MZ header. Raises on
+    any problem and leaves no partial file behind. progress_cb(pct) is
+    called with real streamed bytes/total (0-100) for the update UI."""
+    url = UPDATE_EXE_URL + "?t=" + str(int(time.time()))
+    req = urllib.request.Request(url, headers={"User-Agent": "PDFMaker/" + APP_VERSION})
+    part = dest + ".part"
+    total = 0
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as f:
+            expected = resp.headers.get("Content-Length")
+            expected_n = int(expected) if str(expected or "").isdigit() else 0
+            last_pct = -1
+            while True:
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                f.write(chunk)
+                total += len(chunk)
+                if progress_cb and expected_n:
+                    pct = min(100, total * 100 // expected_n)
+                    if pct != last_pct:
+                        last_pct = pct
+                        progress_cb(pct)
+        if expected and str(total) != str(expected).strip():
+            raise IOError(f"download incomplete ({total} of {expected} bytes)")
+        if total < 5 * 1024 * 1024:
+            raise IOError(f"downloaded file too small ({total} bytes)")
+        with open(part, "rb") as f:
+            if f.read(2) != b"MZ":
+                raise IOError("downloaded file is not a Windows executable")
+        os.replace(part, dest)
+        return total
+    except Exception:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        raise
+
+
+def _bat_set(name, value):
+    return f'set "{name}={str(value).replace("%", "%%")}"'
+
+
+def make_updater_script(pid, target_exe, new_exe, args=()):
+    """Batch script: wait for pid to exit, back up, swap, relaunch, clean
+    up (including itself). On swap failure the backup is restored."""
+    arg_str = "".join(' "' + str(a).replace('"', "") + '"' for a in args)
+    lines = [
+        "@echo off",
+        "setlocal",
+        _bat_set("PID", pid),
+        _bat_set("TARGET", target_exe),
+        _bat_set("NEW", new_exe),
+        'set "BAK=%TARGET%.bak"',
+        "set /a tries=0",
+        ":wait",
+        'tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL',
+        "if errorlevel 1 goto replace",
+        "set /a tries+=1",
+        "if %tries% GEQ 120 goto abort",
+        "ping -n 2 127.0.0.1 >NUL",
+        "goto wait",
+        ":replace",
+        'copy /Y "%TARGET%" "%BAK%" >NUL',
+        'copy /Y "%NEW%" "%TARGET%" >NUL',
+        "if errorlevel 1 goto restore",
+        'start "" "%TARGET%"' + arg_str,
+        'del "%NEW%" >NUL 2>&1',
+        'del "%BAK%" >NUL 2>&1',
+        "goto selfdel",
+        ":restore",
+        'copy /Y "%BAK%" "%TARGET%" >NUL',
+        'start "" "%TARGET%"' + arg_str,
+        'del "%NEW%" >NUL 2>&1',
+        'del "%BAK%" >NUL 2>&1',
+        "goto selfdel",
+        ":abort",
+        'del "%NEW%" >NUL 2>&1',
+        ":selfdel",
+        '(goto) 2>nul & del "%~f0"',
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def _launch_updater(target_exe, new_exe):
+    script = os.path.join(tempfile.gettempdir(), "pdfmaker-updater.bat")
+    with open(script, "w", encoding="ascii", errors="replace", newline="") as f:
+        f.write(make_updater_script(os.getpid(), target_exe, new_exe, sys.argv[1:]))
+    flags = 0
+    if sys.platform.startswith("win"):
+        flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                 | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    subprocess.Popen(["cmd", "/c", script], creationflags=flags, close_fds=True)
+    return script
+
+
 class Tool:
     """All PDF Maker operations. The HTTP layer maps POST /api/pdf_<name>
     to api_<name>(args_dict) and returns the dict as JSON."""
@@ -380,6 +523,120 @@ class Tool:
         self.lock = threading.Lock()
         self.events = []          # progress events, polled by the UI
         self._events_lock = threading.Lock()
+        self._update_lock = threading.Lock()
+        self._update_busy = False
+        self._update_last_check = 0.0
+        self.update = {"status": "idle", "current": APP_VERSION, "latest": "",
+                       "message": "", "frozen": _is_frozen(), "retry_after": 0,
+                       "percent": 0}
+
+    # ---- automatic self-update ----
+    def _set_update(self, **kw):
+        with self._update_lock:
+            self.update.update(kw)
+            return dict(self.update)
+
+    def api_update_status(self, a):
+        with self._update_lock:
+            return {"ok": True, "update": dict(self.update)}
+
+    def api_update_check(self, a):
+        """Start a background update check (never blocks the UI).
+        {manual, dirty, building}: dirty/building defer installation so an
+        unbuilt reorder is never lost."""
+        self.start_update_check(manual=bool(a.get("manual")),
+                                dirty=bool(a.get("dirty")),
+                                building=bool(a.get("building")) or self.running)
+        return self.api_update_status(a)
+
+    def start_update_check(self, manual=False, dirty=False, building=False):
+        with self._update_lock:
+            if self._update_busy:
+                return False
+            if not manual and time.time() - self._update_last_check < 60:
+                return False  # startup + UI init both ask; check once
+            self._update_busy = True
+            self._update_last_check = time.time()
+        threading.Thread(target=self._update_worker,
+                         args=(manual, dirty, building), daemon=True,
+                         name="PDFMakerUpdate").start()
+        return True
+
+    def _recent_attempt(self, version):
+        """True if this version was already attempted <20 min ago. Guards
+        the race where VERSION is pushed but Actions is still building:
+        the downloaded EXE may still be the old one, and without this the
+        app would replace + relaunch in a loop."""
+        st = load_config().get("update_state") or {}
+        return (st.get("version") == version
+                and time.time() - float(st.get("time") or 0) < UPDATE_RETRY_DEFER_SECS)
+
+    def _record_attempt(self, version):
+        cfg = load_config()
+        cfg["update_state"] = {"version": version, "time": time.time()}
+        save_config(cfg)
+
+    def _update_worker(self, manual, dirty, building):
+        try:
+            self._set_update(status="checking", message="Checking for updates…",
+                             frozen=_is_frozen(), retry_after=0)
+            try:
+                remote = _fetch_remote_version()
+            except Exception as e:
+                self._set_update(status="error",
+                                 message=f"Update check failed (offline?): {e}")
+                return
+            if not parse_version(remote):
+                self._set_update(status="error",
+                                 message="Update check failed: bad version data.")
+                return
+            if not is_newer(remote):
+                self._set_update(status="up_to_date", latest=remote,
+                                 message=f"You're on the latest version (v{APP_VERSION}).")
+                return
+            # A newer version exists.
+            if not _is_frozen():
+                self._set_update(status="dev_available", latest=remote,
+                                 message=f"v{remote} is available (dev mode — not auto-installing).")
+                return
+            if dirty or building:
+                self._set_update(status="deferred_dirty", latest=remote,
+                                 message=f"Update v{remote} ready — it will install "
+                                         "after you Save PDF (your reorder is safe).")
+                return
+            if not manual and self._recent_attempt(remote):
+                retry = time.time() + UPDATE_RETRY_DEFER_SECS
+                self._set_update(status="deferred_building", latest=remote,
+                                 retry_after=retry,
+                                 message=f"Update v{remote} is still building — "
+                                         "will retry automatically.")
+                return
+            self._set_update(status="downloading", latest=remote, percent=0,
+                             message=f"Update found — downloading v{remote}…")
+            dest = os.path.join(tempfile.gettempdir(),
+                                f"PDFMaker-update-{remote}.exe")
+            try:
+                _download_exe(dest, progress_cb=lambda pct: self._set_update(
+                    status="downloading", latest=remote, percent=pct,
+                    message=f"Downloading v{remote}… {pct}%"))
+            except Exception as e:
+                self._set_update(status="error", latest=remote,
+                                 message=f"Update download failed, keeping v{APP_VERSION}: {e}")
+                return
+            self._record_attempt(remote)
+            self._set_update(status="installing", latest=remote, percent=100,
+                             message=f"Installing v{remote} — restarting…")
+            try:
+                _launch_updater(os.path.abspath(sys.executable), dest)
+            except Exception as e:
+                self._set_update(status="error", latest=remote,
+                                 message=f"Update could not start, keeping v{APP_VERSION}: {e}")
+                return
+            # Updater waits for this PID; shut down so it can swap + relaunch.
+            threading.Timer(1.2, globals().get("_shutdown", lambda: None)).start()
+        finally:
+            with self._update_lock:
+                self._update_busy = False
 
     def _emit(self, **kw):
         with self._events_lock:
@@ -618,6 +875,7 @@ class Tool:
         cfg = json.loads(json.dumps(DEFAULT_CONFIG))
         old = load_config()  # keep where-they-left-off + archive folder
         cfg["ui_state"] = old.get("ui_state") or {}
+        cfg["update_state"] = old.get("update_state") or {}
         cfg["base_root"] = old.get("base_root") or ""
         return {"ok": save_config(cfg), "cfg": load_config()}
 
@@ -795,6 +1053,31 @@ body.dragging-pages *{cursor:grabbing!important}
 .toast{background:rgba(29,29,31,.92);backdrop-filter:blur(12px);color:#fff;padding:11px 20px;border-radius:980px;font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.28);animation:tin .25s ease;max-width:88vw}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
 .toast.ok{background:rgba(36,138,61,.94)}.toast.warn{background:rgba(178,94,9,.94)}.toast.error{background:rgba(215,0,21,.94)}
+/* ---- update animation: non-modal glass banner + restart modal ---- */
+#updBanner{position:fixed;top:16px;left:50%;z-index:95;width:min(430px,92vw);display:flex;gap:13px;align-items:center;padding:13px 16px;border-radius:20px;background:var(--glass);backdrop-filter:saturate(180%) blur(22px);-webkit-backdrop-filter:saturate(180%) blur(22px);border:1px solid var(--border);box-shadow:0 16px 44px rgba(0,0,0,.20),0 3px 10px rgba(0,0,0,.10);opacity:0;pointer-events:none;transform:translate(-50%,-18px) scale(.97);transition:opacity .45s cubic-bezier(.2,1.4,.3,1),transform .45s cubic-bezier(.2,1.4,.3,1)}
+#updBanner.show{opacity:1;transform:translate(-50%,0) scale(1)}
+.upd-ring{--p:0;flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--pri) calc(var(--p)*1%),rgba(120,120,128,.22) 0);transition:--p .3s ease;animation:updPulse 1.8s ease-in-out infinite}
+.upd-ring .upd-core{width:36px;height:36px;border-radius:50%;background:linear-gradient(145deg,#0a84ff,#5e5ce6);display:grid;place-items:center;color:#fff;box-shadow:inset 0 1px 2px rgba(255,255,255,.45)}
+.upd-ring svg{width:19px;height:19px;animation:updSpin 2.6s linear infinite}
+@keyframes updSpin{to{transform:rotate(360deg)}}
+@keyframes updPulse{0%,100%{box-shadow:0 0 0 0 rgba(0,113,227,.28)}50%{box-shadow:0 0 0 9px rgba(0,113,227,0)}}
+.upd-main{flex:1;min-width:0}
+.upd-title{font-size:14.5px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upd-stage{font-size:12.5px;color:var(--sub);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upd-bar{height:6px;border-radius:99px;background:rgba(120,120,128,.22);overflow:hidden;margin-top:8px}
+.upd-fill{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#0a84ff,#64d2ff,#5e5ce6);background-size:200% 100%;animation:updShimmer 1.4s linear infinite;transition:width .35s cubic-bezier(.2,.9,.3,1)}
+@keyframes updShimmer{to{background-position:-200% 0}}
+.upd-pct{flex:none;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--pri);min-width:44px;text-align:right}
+#updModal{position:fixed;inset:0;z-index:96;display:grid;place-items:center;background:rgba(0,0,0,.32);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);opacity:0;pointer-events:none;transition:opacity .4s ease}
+#updModal.show{opacity:1;pointer-events:auto}
+.upd-card{width:min(340px,90vw);text-align:center;padding:30px 26px 26px;border-radius:26px;background:var(--glass);border:1px solid var(--border);box-shadow:0 28px 70px rgba(0,0,0,.32);transform:scale(.92) translateY(10px);transition:transform .5s cubic-bezier(.2,1.45,.3,1)}
+#updModal.show .upd-card{transform:scale(1) translateY(0)}
+.upd-card .upd-ring{width:74px;height:74px;margin:0 auto 16px}
+.upd-card .upd-ring .upd-core{width:58px;height:58px}
+.upd-card .upd-ring svg{width:29px;height:29px}
+.upd-card h3{margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em}
+.upd-card p{margin:6px 0 0;color:var(--sub);font-size:13.5px}
+@media (prefers-reduced-motion:reduce){.upd-ring,.upd-ring svg,.upd-fill{animation:none}#updBanner,.upd-card{transition:opacity .2s ease}}
 @media (max-width:1180px){
  #shell{grid-template-columns:262px minmax(0,1fr)}
  #roTitle{max-width:200px}
@@ -839,7 +1122,7 @@ body.dragging-pages *{cursor:grabbing!important}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.1.1</div></div>
+  <div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.0</div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -935,6 +1218,20 @@ body.dragging-pages *{cursor:grabbing!important}
   </section>
  </main>
 </div>
+<div id="updBanner" role="status" aria-live="polite">
+  <div class="upd-ring" id="updRing"><div class="upd-core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></div></div>
+  <div class="upd-main"><div class="upd-title" id="updTitle">Updating PDF Maker</div>
+    <div class="upd-stage" id="updStage">Checking…</div>
+    <div class="upd-bar"><div class="upd-fill" id="updFill"></div></div></div>
+  <div class="upd-pct" id="updPct"></div>
+</div>
+<div id="updModal" role="alertdialog" aria-live="assertive">
+  <div class="upd-card">
+    <div class="upd-ring" style="--p:100"><div class="upd-core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></div></div>
+    <h3 id="updModalTitle">Installing update…</h3>
+    <p id="updModalStage">Restarting PDF Maker in a moment.</p>
+  </div>
+</div>
 <div id="toasts"></div>
 <script>
 "use strict";
@@ -996,6 +1293,7 @@ const S = {
   zoom: 100, mode: "list", sel: -1, selSet: new Set(), anchor: -1,
   undo: [], redo: [], searchIdx: -1, dragging: false,
   cfg: null, settingsLoaded: false,
+  update: null, updateToasted: "", updateRetryAt: 0,
 };
 let uiSaveTimer = null;
 function persistUI() {
@@ -1096,6 +1394,74 @@ async function poll() {
   } catch (_) {}
 }
 setInterval(poll, 600);
+
+/* ---------- automatic updates ---------- */
+async function checkUpdates(manual) {
+  const r = await api("pdf_update_check",
+    { manual: !!manual, dirty: dirty(), building: S.building });
+  if (r.update) showUpdate(r.update, manual);
+}
+function showUpdate(u, manual) {
+  S.update = u;
+  const el = $("#updStatus");
+  if (el) el.textContent = u.message || ("Version v" + u.current);
+  /* Animated update UI: glass banner (non-modal, reorder work continues)
+     while checking/downloading/waiting; clear modal only for the
+     installing/restarting moment. Percent is real streamed progress. */
+  const pct = Math.max(0, Math.min(100, u.percent || 0));
+  const banner = $("#updBanner"), modal = $("#updModal");
+  const stage = {
+    checking: "Checking for updates…",
+    downloading: "Downloading v" + u.latest + "… " + pct + "%",
+    deferred_dirty: "Update v" + u.latest + " ready — installs after you Save PDF",
+    deferred_building: "Update v" + u.latest + " is building — will retry automatically",
+    dev_available: "v" + u.latest + " available (dev mode)",
+    installing: "Installing v" + u.latest + "…",
+  }[u.status];
+  if (stage && u.status !== "checking" || (manual && u.status === "checking")) {
+    $("#updTitle").textContent = u.status === "checking"
+      ? "Checking for updates" : "Updating PDF Maker to v" + u.latest;
+    $("#updStage").textContent = stage;
+    $("#updRing").style.setProperty("--p", u.status === "downloading" ? pct : 100);
+    $("#updFill").style.width = (u.status === "downloading" ? pct : 100) + "%";
+    $("#updPct").textContent = u.status === "downloading" ? pct + "%" : "";
+    banner.classList.add("show");
+  } else banner.classList.remove("show");
+  if (u.status === "installing") {
+    $("#updModalTitle").textContent = "Installing v" + u.latest + "…";
+    $("#updModalStage").textContent = "Restarting PDF Maker in a moment.";
+    modal.classList.add("show");
+  } else modal.classList.remove("show");
+  const key = u.status + ":" + (u.latest || "");
+  if (S.updateToasted !== key) {
+    if (u.status === "deferred_dirty" || u.status === "deferred_building"
+        || u.status === "dev_available")
+      toast(u.message, "warn", 6000);
+    else if (manual && (u.status === "up_to_date" || u.status === "error"))
+      toast(u.message, u.status === "error" ? "error" : "ok", 4000);
+    if (u.status !== "checking" && u.status !== "idle") S.updateToasted = key;
+  }
+  if (u.status === "deferred_building") S.updateRetryAt = (u.retry_after || 0) * 1000;
+}
+let updTick = 0;
+async function pollUpdate() {
+  const active = S.update && ["checking", "downloading", "installing"]
+    .includes(S.update.status);
+  if (!active && ++updTick % 8) return;  // idle ~5s; smooth 600ms while updating
+  const r = await api("pdf_update_status");
+  if (!r.update) return;
+  showUpdate(r.update, false);
+  /* Deferred because of an unbuilt reorder: once it's saved (clean),
+     install automatically. Deferred while the build finishes: retry
+     when the backend's retry time arrives. */
+  if (r.update.status === "deferred_dirty" && !dirty() && !S.building)
+    checkUpdates(false);
+  else if (r.update.status === "deferred_building"
+           && S.updateRetryAt && Date.now() >= S.updateRetryAt) {
+    S.updateRetryAt = 0; checkUpdates(false);
+  }
+}
+setInterval(pollUpdate, 600);
 
 /* ---------- Reorder ---------- */
 const pageEls = new Map();  // rel -> element (built once per PDF, reused)
@@ -1667,6 +2033,10 @@ async function loadSettings(force) {
     <div class="card"><h4>Combined PDFs <span class="sub">(Name pattern = Folder, Folder, …)</span></h4><textarea id="cGrp" rows="4">${esc(kvLines(c.combined_groups, " = "))}</textarea>
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
+    <div class="card"><h4>Updates</h4>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.0")}</p>
+      <button class="btn small" id="cUpd">Check for updates</button></div>
    </div>
    <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>
      <button class="btn pri" id="cSave">Save settings</button></div>`;
@@ -1675,6 +2045,7 @@ async function loadSettings(force) {
     if (chosen) $("#cBase").value = chosen;
   };
   $("#cQ").oninput = () => $("#qV").textContent = $("#cQ").value;
+  $("#cUpd").onclick = () => checkUpdates(true);
   $("#cReset").onclick = async () => {
     if (!confirm("Reset PDF settings to defaults?")) return;
     await api("pdf_config_reset"); S.settingsLoaded = false; await loadSettings(true);
@@ -1718,6 +2089,7 @@ $("#quitBtn").onclick = async () => {
      an older day. Recent-day chips/Browse still switch days. */
   setPath(S.today, false);
   loadPlan(); loadSettings(false); poll();
+  checkUpdates(false);  // auto-update check on startup (background)
   go(ui.last_tab === "set" ? "set" : "order");
 })();
 </script>
@@ -1871,6 +2243,7 @@ def main(argv=None):
         return 0
 
     threading.Thread(target=_SERVER.serve_forever, daemon=True, name="PDFMakerHTTP").start()
+    TOOL.start_update_check()  # background; UI init asks too (deduped)
 
     if not args.browser:
         # Native desktop window (WebView2 on Windows) -- the normal way.
