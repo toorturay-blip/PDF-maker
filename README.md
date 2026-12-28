@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.2.1
+# PDF Maker (standalone) — v1.2.2
 
 ## ⬇ Download the Windows app
 
@@ -6,7 +6,7 @@
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
 
-## Automatic updates (v1.2.1+)
+## Automatic updates (v1.2.2+)
 
 Install once — after that the app updates itself. On startup it checks the
 `VERSION` file in this repo; if a newer version exists, it downloads the new
@@ -28,6 +28,12 @@ that one PDF, in the exact order on screen, into `OutputPDF\`. That's it.
 
 It is a single Python file (`pdfmaker.py`). When you run it, it opens in
 its **own native app window** (WebView2 on Windows) — not in your browser.
+The window opens sized to your monitor (at most 1400×940 and at most 92%
+of the screen, centred), so it fits 1366×768 laptops, 1080p/1440p,
+ultrawide and portrait screens; the layout adapts (sidebar shrinks,
+toolbar wraps, grid columns reflow) with no horizontal scrolling.
+The flame **app icon** (`icon.ico`) is used for the EXE, window/taskbar,
+sidebar logo, favicon and the update animation.
 Under the hood it uses a tiny local server on `127.0.0.1` (your own computer
 only, nothing is exposed to the network). If the native window can't start
 for some reason, it falls back to opening in your default browser instead

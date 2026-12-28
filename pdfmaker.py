@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -1077,7 +1077,7 @@ from urllib.parse import urlparse, parse_qs
 
 HTML_PAGE = r"""
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8"><link id="favicon" rel="icon" type="image/png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PDF Maker</title>
 <style>
@@ -1096,6 +1096,7 @@ button,input,select,textarea{font-family:inherit}
 #shell{display:grid;grid-template-columns:304px minmax(0,1fr);height:100vh}
 /* ---------- sidebar ---------- */
 #sidebar{background:var(--side);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;padding:16px 14px 12px;gap:12px}
+.brand{display:flex;gap:11px;align-items:center}.brand .app-icon{width:40px;height:40px;border-radius:10px;flex:none}
 #sidebar h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
 #sidebar .tagline{color:var(--sub);font-size:12.5px;margin-top:2px}
 .seg{display:flex;background:rgba(118,118,128,.16);border-radius:11px;padding:3px;gap:2px}
@@ -1146,7 +1147,7 @@ input[type=checkbox]{accent-color:var(--pri);width:16px;height:16px;flex:none}
 .pd-log{border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:10px;max-height:46vh;overflow:auto;font-size:13px;background:#fbfbfd}
 .pd-log:empty{display:none}.pd-l{padding:3px 0;word-break:break-word}.pd-l.bad{color:var(--bad)}.pd-l.warn{color:var(--warn)}
 /* settings */
-.set-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;align-items:start;max-width:1280px;margin:0 auto}
+.set-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:16px;align-items:start;max-width:1280px;margin:0 auto}
 .set-foot{max-width:1280px;margin:16px auto 0;display:flex;gap:8px;align-items:center}
 .grow{flex:1}
 /* ---------- reorder toolbar ---------- */
@@ -1171,7 +1172,7 @@ kbd{background:#f5f5f7;border:1px solid rgba(0,0,0,.14);border-bottom-width:2px;
 #roScroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:20px 22px 48px;scroll-behavior:auto}
 #roPages{margin:0 auto}
 #roPages.mode-list{display:flex;flex-direction:column;align-items:center;gap:24px;max-width:980px}
-#roPages.mode-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--col,230px),1fr));gap:18px;max-width:1500px;align-items:start}
+#roPages.mode-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--col,230px),100%),1fr));gap:18px;max-width:1500px;align-items:start}
 .pg{background:#fff;border-radius:12px;box-shadow:var(--page-shadow);outline:none;position:relative;content-visibility:auto;contain-intrinsic-size:auto 640px;transition:box-shadow .18s;cursor:grab;touch-action:none}
 .mode-list .pg{width:var(--zoomw,100%)}
 .mode-grid .pg{width:100%;contain-intrinsic-size:auto 340px}
@@ -1218,7 +1219,9 @@ body.dragging-pages *{cursor:grabbing!important}
 #updBanner{position:fixed;top:16px;left:50%;z-index:95;width:min(430px,92vw);display:flex;gap:13px;align-items:center;padding:13px 16px;border-radius:20px;background:var(--glass);backdrop-filter:saturate(180%) blur(22px);-webkit-backdrop-filter:saturate(180%) blur(22px);border:1px solid var(--border);box-shadow:0 16px 44px rgba(0,0,0,.20),0 3px 10px rgba(0,0,0,.10);opacity:0;pointer-events:none;transform:translate(-50%,-18px) scale(.97);transition:opacity .45s cubic-bezier(.2,1.4,.3,1),transform .45s cubic-bezier(.2,1.4,.3,1)}
 #updBanner.show{opacity:1;transform:translate(-50%,0) scale(1)}
 .upd-ring{--p:0;flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--pri) calc(var(--p)*1%),rgba(120,120,128,.22) 0);transition:--p .3s ease;animation:updPulse 1.8s ease-in-out infinite}
-.upd-ring .upd-core{width:36px;height:36px;border-radius:50%;background:linear-gradient(145deg,#0a84ff,#5e5ce6);display:grid;place-items:center;color:#fff;box-shadow:inset 0 1px 2px rgba(255,255,255,.45)}
+.upd-ring .upd-core{width:36px;height:36px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;box-shadow:inset 0 1px 2px rgba(255,255,255,.45)}
+.upd-core .app-icon{width:100%;height:100%;object-fit:cover;animation:updIcon 1.8s ease-in-out infinite}
+@keyframes updIcon{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
 .upd-ring svg{width:19px;height:19px;animation:updSpin 2.6s linear infinite}
 @keyframes updSpin{to{transform:rotate(360deg)}}
 @keyframes updPulse{0%,100%{box-shadow:0 0 0 0 rgba(0,113,227,.28)}50%{box-shadow:0 0 0 9px rgba(0,113,227,0)}}
@@ -1248,6 +1251,29 @@ body.dragging-pages *{cursor:grabbing!important}
  #roSearch{width:120px}#roQuick{width:92px}
  .seg button{font-size:12.5px;padding:7px 2px}
 }
+@media (max-width:700px){ /* portrait / narrow browser widths */
+ #shell{grid-template-columns:176px minmax(0,1fr)}
+ #sidebar{padding:12px 10px 10px;gap:9px}
+ .brand .app-icon{width:32px;height:32px}
+ #sidebar h1{font-size:17px}.tagline{display:none}
+ #roTitle{max-width:120px}#roSearch{width:96px}#roQuick{width:80px}
+ #roScroll{padding:14px 12px 40px}
+ .pg-act .btn{padding:3px 6px}.pg-send{display:none}
+ .view-scroll{padding:14px 12px 32px}
+}
+@media (max-height:800px){ /* 1366x768 laptops and shorter windows */
+ #sidebar{gap:9px;padding-top:12px}
+ #pdDays{max-height:76px}
+ #roBar{padding:8px 14px}
+ #roScroll{padding-top:14px}
+}
+@media (min-width:2000px){ /* ultrawide / large monitors: use the room, capped */
+ #shell{grid-template-columns:340px minmax(0,1fr)}
+ #roPages.mode-list{max-width:1080px}
+ #roPages.mode-grid{max-width:1700px}
+ .set-grid,.set-foot,.large-title{max-width:1400px}
+}
+html,body{overflow-x:hidden}
 
 /* ---- Apple HIG: switches, large titles, grouped lists, dark mode ---- */
 .large-title{max-width:1280px;margin:0 auto 16px}
@@ -1283,7 +1309,7 @@ body.dragging-pages *{cursor:grabbing!important}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.1</div></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.2</div></div></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -1380,7 +1406,7 @@ body.dragging-pages *{cursor:grabbing!important}
  </main>
 </div>
 <div id="updBanner" role="status" aria-live="polite">
-  <div class="upd-ring" id="updRing"><div class="upd-core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></div></div>
+  <div class="upd-ring" id="updRing"><div class="upd-core"><img class="app-icon" alt=""></div></div>
   <div class="upd-main"><div class="upd-title" id="updTitle">Updating PDF Maker</div>
     <div class="upd-stage" id="updStage">Checking…</div>
     <div class="upd-bar"><div class="upd-fill" id="updFill"></div></div></div>
@@ -1388,7 +1414,7 @@ body.dragging-pages *{cursor:grabbing!important}
 </div>
 <div id="updModal" role="alertdialog" aria-live="assertive">
   <div class="upd-card">
-    <div class="upd-ring" style="--p:100"><div class="upd-core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></div></div>
+    <div class="upd-ring" style="--p:100"><div class="upd-core"><img class="app-icon" alt=""></div></div>
     <h3 id="updModalTitle">Installing update…</h3>
     <p id="updModalStage">Restarting PDF Maker in a moment.</p>
   </div>
@@ -1396,6 +1422,11 @@ body.dragging-pages *{cursor:grabbing!important}
 <div id="toasts"></div>
 <script>
 "use strict";
+/* App icon (128px PNG extracted from icon.ico) — favicon, sidebar
+   brand and the update-animation core all use this one copy. */
+const APP_ICON = "data:image/png;base64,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";
+document.querySelectorAll("img.app-icon").forEach(i => i.src = APP_ICON);
+document.querySelector("#favicon").href = APP_ICON;
 /* ===== pure order logic (unit-tested) ===== */
 function moveIndices(arr, indices, to) {
   const idx = [...new Set(indices)].sort((a, b) => a - b)
@@ -2204,8 +2235,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.1 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.1")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.2.2 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.2")}</p>
       <button class="btn small" id="cUpd">Check for updates</button></div>
    </div>
    <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>
@@ -2386,6 +2417,32 @@ def _shutdown():
         pass
 
 
+def _window_geometry(screens=None):
+    """Opening window size/position fitted to the primary screen's work
+    area: at most 1400x940, at most 92% of the screen, centred. On a
+    1366x768 laptop that is ~1256x706; on ultrawide it stays 1400x940
+    centred instead of stretching; portrait screens get a narrower
+    window. Falls back to 1400x940 when screen info is unavailable.
+    Returns (width, height, x, y, min_width, min_height)."""
+    sw = sh = 0
+    sx = sy = 0
+    try:
+        scr = (screens or [None])[0]
+        if scr is not None:
+            get = (lambda k: scr.get(k)) if isinstance(scr, dict) else (lambda k: getattr(scr, k, None))
+            sw, sh = int(get("width") or 0), int(get("height") or 0)
+            sx, sy = int(get("x") or 0), int(get("y") or 0)
+    except Exception:
+        sw = sh = 0
+    if sw < 400 or sh < 400:
+        return (1400, 940, None, None, 960, 600)
+    w = max(640, min(1400, int(sw * 0.92)))
+    h = max(480, min(940, int(sh * 0.92)))
+    w, h = min(w, sw), min(h, sh)
+    return (w, h, sx + max(0, (sw - w) // 2), sy + max(0, (sh - h) // 2),
+            min(960, w), min(600, h))
+
+
 def main(argv=None):
     global _SERVER, _WINDOW
     ap = argparse.ArgumentParser(description="Standalone PDF Maker")
@@ -2419,12 +2476,32 @@ def main(argv=None):
         # Native desktop window (WebView2 on Windows) -- the normal way.
         try:
             import webview
-            _WINDOW = webview.create_window(
-                "PDF Maker", url, width=1400, height=940, min_size=(1024, 640))
+            try:
+                screens = list(getattr(webview, "screens", []) or [])
+            except Exception:
+                screens = []
+            w, h, x, y, min_w, min_h = _window_geometry(screens)
+            try:
+                _WINDOW = webview.create_window(
+                    "PDF Maker", url, width=w, height=h, x=x, y=y,
+                    min_size=(min_w, min_h))
+            except TypeError:  # older pywebview without x/y
+                _WINDOW = webview.create_window(
+                    "PDF Maker", url, width=w, height=h,
+                    min_size=(min_w, min_h))
             # Closing the window shuts the server/app down with it.
             _WINDOW.events.closed += lambda: threading.Thread(
                 target=_SERVER.shutdown, daemon=True).start()
-            webview.start()  # blocks until the window closes
+            # Window/taskbar icon: the EXE carries icon.ico embedded by
+            # PyInstaller; in dev, pass the icon file beside this script.
+            icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.ico")
+            try:
+                if os.path.isfile(icon_path):
+                    webview.start(icon=icon_path)  # blocks until closed
+                else:
+                    webview.start()
+            except TypeError:  # pywebview build without icon support
+                webview.start()
             _WINDOW = None
             _shutdown()
             return 0
