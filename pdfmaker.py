@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -1479,6 +1479,37 @@ class Tool:
         except Exception as e:
             return {"ok": False, "error": f"Could not read image: {e}"}
 
+    def api_delete_image(self, a):
+        """Move image to app trash (not permanent). Returns token for undo."""
+        pth = (a.get("path") or "").strip().strip('"')
+        full = _inside(pth, a.get("rel")) if os.path.isdir(pth) else None
+        if not full or not os.path.isfile(full):
+            return {"ok": False, "error": "Image not found."}
+        import shutil, time
+        trash = os.path.join(_config_dir(), "trash")
+        os.makedirs(trash, exist_ok=True)
+        token = f"{int(time.time()*1000)}_{os.path.basename(full)}"
+        dest = os.path.join(trash, token)
+        try:
+            shutil.move(full, dest)
+        except OSError as e:
+            return {"ok": False, "error": f"Could not delete: {e}"}
+        return {"ok": True, "token": token}
+
+    def api_restore_image(self, a):
+        pth = (a.get("path") or "").strip().strip('"')
+        full = _inside(pth, a.get("rel")) if os.path.isdir(pth) else None
+        src = os.path.join(_config_dir(), "trash", os.path.basename(a.get("token") or ""))
+        if not full or not os.path.isfile(src):
+            return {"ok": False, "error": "Deleted file not found in trash."}
+        import shutil
+        try:
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            shutil.move(src, full)
+        except OSError as e:
+            return {"ok": False, "error": f"Could not restore: {e}"}
+        return {"ok": True}
+
     def api_build_one(self, a):
         """Build ONE PDF in the exact order on screen: {path, name, order}.
         The order must be exactly the PDF's page set (no missing/extra/
@@ -1928,7 +1959,7 @@ html,body{overflow-x:hidden}
 #lbHint{color:#98989f;font-size:12.5px;line-height:1.45}
 @media (max-width:760px){#lbPanel{width:196px}}
 
-/* ---- v1.3.0: responsive fit for every screen / small window ----
+/* ---- v1.3.1: responsive fit for every screen / small window ----
    Top toolbar wraps into tidy rows instead of clipping (was
    flex-wrap:nowrap + overflow:hidden, so controls vanished on
    small dashboards). Sidebar becomes an icon rail under 900px
@@ -2029,7 +2060,7 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.3.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.3.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -2178,6 +2209,7 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
    <button class="btn pri" id="lbApply">Apply edit</button>
    <button class="btn" id="lbCancel">Cancel</button>
    <button class="btn" id="lbRemove" style="display:none">Remove edit</button>
+   <button class="btn" id="lbDelete" style="color:#c00;border-color:#e5b4b4">🗑 Delete image</button>
   </div>
  </div>
 </div>
@@ -2769,6 +2801,11 @@ function applyEditState(rel, edit) {
 }
 function undo() {
   const e = S.undo.pop(); if (!e) return;
+  if (e.type === "delete") { S.redo.push(e);
+    api("pdf_restore_image", { path: S.path, rel: e.item.rel, token: e.token }).then(r => {
+      if (!r.ok) { toast(r.error || "Restore failed", "warn", 3000); return; }
+      S.items.splice(Math.min(e.idx, S.items.length), 0, e.item);
+      buildPages(); updateBar(); toast("Restored", "ok", 2000); }); return; }
   if (e.type === "edit") { S.redo.push(e); applyEditState(e.rel, e.prev); }
   else { S.redo.push({ type: "order", rels: S.items.map(i => i.rel) }); restoreSnapshot(e.rels); }
   toast("Undone", "", 1200); updateBar();
@@ -3394,6 +3431,19 @@ $("#lbApply").onclick = lbApply;
 $("#lbCancel").onclick = () => closeLightbox(false);
 $("#lbClose").onclick = () => closeLightbox(false);
 $("#lbRemove").onclick = () => { LB.crop = [0,0,1,1]; LB.pad = [0,0,0,0]; lbApply(); };
+$("#lbDelete").onclick = async () => {
+  const it = S.items[LB.idx]; if (!it) return;
+  if (!confirm("Delete this image?\n\n" + it.file + "\n\nIt moves to PDF Maker trash (Undo with Ctrl+Z) and leaves this PDF.")) return;
+  const r = await api("pdf_delete_image", { path: S.path, rel: it.rel });
+  if (!r.ok) { toast(r.error || "Delete failed", "warn", 3000); return; }
+  S.undo.push({ type: "delete", item: it, idx: LB.idx, token: r.token }); S.redo = [];
+  delete S.edits[it.rel];
+  S.items.splice(LB.idx, 1);
+  const pg = pageEls.get(it.rel); if (pg) pg.remove(); pageEls.delete(it.rel);
+  S.plan.forEach(pl => { pl.images = pl.images.filter(x => x.rel !== it.rel); });
+  closeLightbox(true); syncDom(); updateBar();
+  toast("Deleted — Ctrl+Z to undo", "ok", 3500);
+};
 $("#lbToolView").onclick = () => lbSetTool("view");
 $("#lbToolCrop").onclick = () => lbSetTool("crop");
 $("#lbToolPad").onclick = () => lbSetTool("pad");
@@ -3509,8 +3559,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.3.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.3.0")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.3.1 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.3.1")}</p>
       <button class="btn small" id="cUpd">Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
