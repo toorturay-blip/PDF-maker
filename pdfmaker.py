@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.2.9"
+VERSION = "1.3.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -457,7 +457,7 @@ def render_pdf(task, progress_cb=None, title=None, edits=None):
                         w, h = im.size
                         tw2 = tw if do else 2500
                         if w > tw2:
-                            im = im.resize((tw2, max(1, int(h * tw2 / float(w)))), Image.Resampling.LANCZOS)
+                            im = im.resize((tw2, max(1, int(h * tw2 / float(w)))), Image.Resampling.BILINEAR)
                         buf = io.BytesIO()
                         im.save(buf, format="JPEG", quality=tq if do else 88, optimize=True)
                         buf.seek(0)
@@ -467,7 +467,7 @@ def render_pdf(task, progress_cb=None, title=None, edits=None):
                         im = im.convert("RGB") if im.mode != "RGB" else im
                         w, h = im.size
                         if w > tw:
-                            im = im.resize((tw, max(1, int(h * tw / float(w)))), Image.Resampling.LANCZOS)
+                            im = im.resize((tw, max(1, int(h * tw / float(w)))), Image.Resampling.BILINEAR)
                         buf = io.BytesIO()
                         im.save(buf, format="JPEG", quality=tq, optimize=True)
                         buf.seek(0)
@@ -522,7 +522,10 @@ def reveal(path):
 # (never in the day folder), served as binary JPEG via GET /img so the
 # WebView handles decode/caching/parallelism natively.
 # ---------------------------------------------------------------------------
-_PREVIEW_SEM = threading.BoundedSemaphore(4)  # cap concurrent PIL decodes
+_PREVIEW_SEM = threading.BoundedSemaphore(8)  # cap concurrent PIL decodes
+_THUMB_W = 480  # small card thumbnail; full res only in lightbox/PDF
+_MEM_CACHE = {}
+_MEM_LOCK = threading.Lock()
 
 def _preview_cache_dir():
     d = os.path.join(_config_dir(), "preview-cache")
@@ -539,9 +542,15 @@ def make_preview(full, width, edit=None):
     ekey = json.dumps(edit, sort_keys=True) if edit else ""
     key = hashlib.sha1(f"{os.path.realpath(full)}|{st.st_mtime_ns}|{st.st_size}|{width}|{ekey}".encode()).hexdigest()
     cache = os.path.join(_preview_cache_dir(), key + ".jpg")
+    with _MEM_LOCK:
+        hit = _MEM_CACHE.get(key)
+    if hit is not None:
+        return hit, key
     try:
         with open(cache, "rb") as f:
-            return f.read(), key
+            data = f.read()
+        _mem_put(key, data)
+        return data, key
     except OSError:
         pass
     with _PREVIEW_SEM:
@@ -565,9 +574,9 @@ def make_preview(full, width, edit=None):
                 im = apply_edit(im, edit)
             if im.width > width:
                 im = im.resize((width, max(1, round(im.height * width / im.width))),
-                               Image.Resampling.LANCZOS)
+                               Image.Resampling.BILINEAR)
             buf = io.BytesIO()
-            im.save(buf, format="JPEG", quality=78)  # no optimize: much faster
+            im.save(buf, format="JPEG", quality=70)  # no optimize: much faster
             data = buf.getvalue()
         try:
             tmp = cache + f".{threading.get_ident()}.tmp"
@@ -577,7 +586,27 @@ def make_preview(full, width, edit=None):
             _prune_preview_cache()
         except OSError:
             pass
+        _mem_put(key, data)
         return data, key
+
+def _mem_put(key, data):
+    with _MEM_LOCK:
+        if len(_MEM_CACHE) > 300:
+            _MEM_CACHE.clear()
+        _MEM_CACHE[key] = data
+
+def prewarm_thumbs(files):
+    """Background-generate small thumbnails so cards appear instantly."""
+    def job():
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            list(ex.map(lambda f: _safe_preview(f), files))
+    threading.Thread(target=job, daemon=True, name="ThumbPrewarm").start()
+
+def _safe_preview(f):
+    try:
+        make_preview(f, _THUMB_W)
+    except Exception:
+        pass
 
 _prune_counter = [0]
 def _prune_preview_cache(limit=3000):
@@ -1424,6 +1453,16 @@ class Tool:
                     "file": os.path.basename(f),
                     "source": os.path.dirname(rel).replace("/", " / "),
                 })
+        try:
+            uniq = []
+            seen_all = set()
+            for files, _o, _c, _s2, _q in tasks:
+                for f in files:
+                    if f.lower() not in seen_all:
+                        seen_all.add(f.lower()); uniq.append(f)
+            prewarm_thumbs(uniq)
+        except Exception:
+            pass
         return {"ok": True, "pdfs": pdfs}
 
     def api_thumb(self, a):
@@ -1889,7 +1928,7 @@ html,body{overflow-x:hidden}
 #lbHint{color:#98989f;font-size:12.5px;line-height:1.45}
 @media (max-width:760px){#lbPanel{width:196px}}
 
-/* ---- v1.2.9: responsive fit for every screen / small window ----
+/* ---- v1.3.0: responsive fit for every screen / small window ----
    Top toolbar wraps into tidy rows instead of clipping (was
    flex-wrap:nowrap + overflow:hidden, so controls vanished on
    small dashboards). Sidebar becomes an icon rail under 900px
@@ -1990,7 +2029,7 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.2.9</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.3.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -2444,7 +2483,7 @@ function cleanEdit(e) {
 }
 function imgUrl(rel, w, retry) {
   let u = "/img?path=" + encodeURIComponent(S.path) + "&rel=" + encodeURIComponent(rel)
-       + "&w=" + (w || (S.mode === "grid" ? 600 : 1200)) + (retry ? "&r=" + retry : "");
+       + "&w=" + (w || 480) + (retry ? "&r=" + retry : "");
   const ed = S.edits[rel];
   if (ed) u += "&edit=" + encodeURIComponent(JSON.stringify(ed));
   return u;
@@ -2540,7 +2579,7 @@ function buildPages() {
       </div>
       <div class="pg-imgwrap">
         <div class="pg-skel">Loading page…</div>
-        <img class="pg-img" alt="${esc(it.file)}" draggable="false" decoding="async" loading="lazy" fetchpriority="low" title="Click to view real image / crop / padding">
+        <img class="pg-img" alt="${esc(it.file)}" draggable="false" decoding="async" loading="lazy" fetchpriority="high" title="Click to view real image / crop / padding">
         <div class="pg-hitbox" aria-hidden="true"></div>
       </div>`;
     pageEls.set(it.rel, pg);
@@ -2635,12 +2674,12 @@ function loadImg(pg, front) {
   const img = $(".pg-img", pg);
   if (!img || img.dataset.state === "loading" || img.dataset.state === "done"
       || img.dataset.state === "queued") return;
-  if (imgActive >= 4) { img.dataset.state = "queued";
+  if (imgActive >= 8) { img.dataset.state = "queued";
     front ? imgQueue.unshift(pg) : imgQueue.push(pg); return; }
   startLoadImg(pg);
 }
 function pumpImgQueue() {
-  while (imgActive < 4 && imgQueue.length) {
+  while (imgActive < 8 && imgQueue.length) {
     const pg = imgQueue.shift(), img = $(".pg-img", pg);
     if (!img || img.dataset.state !== "queued") continue;
     startLoadImg(pg);
@@ -2684,11 +2723,11 @@ function observeImages() {
   if (imgObserver) imgObserver.disconnect();
   const pages = $$(".pg", $("#roPages"));
   if (!pages.length) return;
-  pages.slice(0, S.mode === "grid" ? 8 : 2).forEach(pg => loadImg(pg));
+  pages.slice(0, S.mode === "grid" ? 16 : 8).forEach(pg => loadImg(pg));
   if ("IntersectionObserver" in window) {
     imgObserver = new IntersectionObserver(es => es.forEach(en => {
       if (en.isIntersecting) { imgObserver.unobserve(en.target); loadImg(en.target); }
-    }), { root: $("#roScroll"), rootMargin: "600px" });
+    }), { root: $("#roScroll"), rootMargin: "1500px" });
     pages.forEach(pg => imgObserver.observe(pg));
   } else pages.forEach(loadImg);
   setTimeout(() => {
@@ -3470,8 +3509,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.2.9 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.2.9")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.3.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.3.0")}</p>
       <button class="btn small" id="cUpd">Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
