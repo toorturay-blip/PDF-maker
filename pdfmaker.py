@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.3.3"
+VERSION = "1.4.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -3653,6 +3653,245 @@ $("#quitBtn").onclick = async () => {
 """
 TOOL = Tool()
 
+# ---------------------------------------------------------------------------
+# MCP server (stdio, JSON-RPC 2.0) — `PDFMaker.exe --mcp` / `pdfmaker.py --mcp`
+# Lets an MCP client on the SAME computer (Claude Code, Muse, etc.)
+# drive PDF Maker: list days/PDFs/images, delete/restore (app trash, undo
+# token), reorder, build PDFs, clear dashboard. No extra dependencies.
+# Order is never saved (app rule): reorder tools return the new order and
+# build_pdf takes it explicitly. Deletes are recoverable via restore_image.
+# ---------------------------------------------------------------------------
+
+def _mcp_plan_entry(path, name):
+    plan = TOOL.api_plan({"path": path})
+    if not plan.get("ok"):
+        return plan, None
+    for e in plan["pdfs"]:
+        if e["name"] == name:
+            return plan, e
+    return {"ok": False, "error": f"PDF not found in that folder: {name}. "
+            "Available: " + ", ".join(e["name"] for e in plan["pdfs"])}, None
+
+
+def _mcp_build(a):
+    path, name = a.get("path") or "", a.get("name") or ""
+    order = a.get("order")
+    if not order:
+        plan, entry = _mcp_plan_entry(path, name)
+        if entry is None:
+            return plan
+        order = [i["rel"] for i in entry["images"]]
+    since = TOOL.api_progress({"since": 0})["next"]
+    r = TOOL.api_build_one({"path": path, "name": name, "order": order,
+                            "edits": a.get("edits") or {}})
+    if not r.get("ok") or a.get("wait") is False:
+        return r
+    deadline = time.time() + min(int(a.get("timeout_secs") or 600), 3600)
+    while time.time() < deadline:
+        p = TOOL.api_progress({"since": since})
+        for ev in p["events"]:
+            if ev.get("ev") == "build_done" and ev.get("pdf") == name:
+                return {"ok": bool(ev.get("ok")), "pdf": name,
+                        "pages": ev.get("pages"), "secs": ev.get("secs"),
+                        "output_dir": ev.get("out"), "message": ev.get("msg")}
+        time.sleep(0.25)
+    return {"ok": False, "error": "Build still running after timeout; "
+            "check build_status."}
+
+
+def _mcp_call(name, a):
+    a = a if isinstance(a, dict) else {}
+    if name == "pdfmaker_status":
+        cfg = load_config()
+        return {"ok": True, "version": VERSION, "base_root": cfg.get("base_root"),
+                "building": TOOL.running, "config_file": CONFIG_FILE}
+    if name == "list_days":
+        return TOOL.api_days(a)
+    if name == "create_today":
+        return TOOL.api_create_today(a)
+    if name == "list_pdfs":
+        plan = TOOL.api_plan(a)
+        if plan.get("ok"):
+            plan = {"ok": True, "pdfs": [
+                {"name": e["name"], "pages": len(e["images"])}
+                for e in plan["pdfs"]]}
+        return plan
+    if name == "list_images":
+        plan = TOOL.api_plan(a)
+        if not plan.get("ok"):
+            return plan
+        if a.get("name"):
+            _p, entry = _mcp_plan_entry(a.get("path") or "", a["name"])
+            return {"ok": True, "name": a["name"],
+                    "images": entry["images"]} if entry else _p
+        return plan
+    if name == "delete_image":
+        return TOOL.api_delete_image(a)
+    if name == "delete_images":
+        out = []
+        for rel in a.get("rels") or []:
+            r = TOOL.api_delete_image({"path": a.get("path"), "rel": rel})
+            out.append({"rel": rel, **r})
+        return {"ok": all(x.get("ok") for x in out), "results": out}
+    if name == "restore_image":
+        return TOOL.api_restore_image(a)
+    if name in ("reorder_pdf", "move_page"):
+        _p, entry = _mcp_plan_entry(a.get("path") or "", a.get("name") or "")
+        if entry is None:
+            return _p
+        cur = [i["rel"] for i in entry["images"]]
+        if name == "move_page":
+            try:
+                frm, to = int(a["from_page"]) - 1, int(a["to_page"]) - 1
+                if not (0 <= frm < len(cur) and 0 <= to < len(cur)):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):
+                return {"ok": False, "error":
+                        f"from_page/to_page must be 1..{len(cur)} (1-based)."}
+            order = list(cur)
+            order.insert(to, order.pop(frm))
+        else:
+            order = [str(x).replace("\\", "/") for x in (a.get("order") or [])]
+            if sorted(x.lower() for x in order) != sorted(x.lower() for x in cur):
+                return {"ok": False, "error": "order must contain exactly "
+                        "this PDF's pages, no missing/extra/duplicate.",
+                        "pages": cur}
+            by = {x.lower(): x for x in cur}
+            order = [by[x.lower()] for x in order]
+        return {"ok": True, "name": a["name"], "order": order,
+                "note": "Order is not saved; pass it to build_pdf."}
+    if name == "build_pdf":
+        return _mcp_build(a)
+    if name == "build_all_pdfs":
+        plan = TOOL.api_plan(a)
+        if not plan.get("ok"):
+            return plan
+        results = []
+        for e in plan["pdfs"]:
+            results.append(_mcp_build({"path": a.get("path"),
+                                       "name": e["name"],
+                                       "timeout_secs": a.get("timeout_secs")}))
+        return {"ok": all(r.get("ok") for r in results), "results": results}
+    if name == "build_status":
+        return TOOL.api_progress({"since": a.get("since") or 0})
+    if name == "clear_dashboard":
+        cfg = load_config()
+        cfg["ui_state"] = {}
+        return {"ok": save_config(cfg),
+                "note": "Dashboard/UI state cleared; no files deleted."}
+    if name == "get_config":
+        return TOOL.api_config(a)
+    if name == "save_config":
+        return TOOL.api_config_save({"cfg": a.get("cfg") or a})
+    if name == "open_folder":
+        return TOOL.api_open(a)
+    return {"ok": False, "error": f"Unknown tool: {name}"}
+
+
+def _mcp_tools():
+    s = lambda props, req=(): {"type": "object", "properties": props,
+                                "required": list(req)}
+    path = {"path": {"type": "string", "description":
+            "Day folder path, e.g. from list_days (today path included)."}}
+    name = {"name": {"type": "string", "description":
+            "PDF name exactly as list_pdfs returns it."}}
+    rel = {"rel": {"type": "string", "description":
+           "Image path relative to the day folder, from list_images."}}
+    t = lambda n, d, schema: {"name": n, "description": d,
+                              "inputSchema": schema}
+    return [
+        t("pdfmaker_status", "Version, archive root, build state.", s({})),
+        t("list_days", "Existing day folders (newest first) + today path.", s({})),
+        t("create_today", "Create today's day folder if missing.", s({})),
+        t("list_pdfs", "PDFs available in a day folder with page counts.",
+          s(path, ["path"])),
+        t("list_images", "Pages/images of one PDF (or all PDFs) in built-in "
+          "newspaper order.", s({**path, **name}, ["path"])),
+        t("delete_image", "Move one image to app trash (recoverable). "
+          "Returns a token for restore_image.", s({**path, **rel},
+          ["path", "rel"])),
+        t("delete_images", "Delete several images to app trash.",
+          s({**path, "rels": {"type": "array", "items": {"type": "string"}}},
+            ["path", "rels"])),
+        t("restore_image", "Undo a delete using its token.",
+          s({**path, **rel, "token": {"type": "string"}},
+            ["path", "rel", "token"])),
+        t("reorder_pdf", "Validate a full new page order; returns it for "
+          "build_pdf (order is never saved).",
+          s({**path, **name, "order": {"type": "array",
+             "items": {"type": "string"}}}, ["path", "name", "order"])),
+        t("move_page", "Move one page (1-based) to a new position; returns "
+          "the full order for build_pdf.",
+          s({**path, **name, "from_page": {"type": "integer"},
+             "to_page": {"type": "integer"}},
+            ["path", "name", "from_page", "to_page"])),
+        t("build_pdf", "Build one PDF (default order, or pass order from "
+          "reorder_pdf/move_page; optional per-page edits). Waits for "
+          "completion unless wait=false.",
+          s({**path, **name,
+             "order": {"type": "array", "items": {"type": "string"}},
+             "edits": {"type": "object"},
+             "wait": {"type": "boolean"},
+             "timeout_secs": {"type": "integer"}}, ["path", "name"])),
+        t("build_all_pdfs", "Build every PDF in a day folder, default order.",
+          s({**path, "timeout_secs": {"type": "integer"}}, ["path"])),
+        t("build_status", "Progress events / whether a build is running.",
+          s({"since": {"type": "integer"}})),
+        t("clear_dashboard", "Clear saved dashboard/UI state. Deletes no files.",
+          s({})),
+        t("get_config", "Current config + defaults.", s({})),
+        t("save_config", "Save config keys (categories, sort order, quality…).",
+          s({"cfg": {"type": "object"}}, ["cfg"])),
+        t("open_folder", "Open a folder/PDF in the file manager.", s(path, ["path"])),
+    ]
+
+
+def run_mcp(stdin=None, stdout=None):
+    """MCP over stdio: newline-delimited JSON-RPC 2.0."""
+    stdin = stdin or sys.stdin
+    stdout = stdout or sys.stdout
+    def send(obj):
+        stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+        stdout.flush()
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        mid, method = msg.get("id"), msg.get("method") or ""
+        params = msg.get("params") or {}
+        if method == "initialize":
+            send({"jsonrpc": "2.0", "id": mid, "result": {
+                "protocolVersion": params.get("protocolVersion") or "2024-11-05",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "pdfmaker", "version": VERSION}}})
+        elif method.startswith("notifications/"):
+            continue
+        elif method == "ping":
+            send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        elif method == "tools/list":
+            send({"jsonrpc": "2.0", "id": mid,
+                  "result": {"tools": _mcp_tools()}})
+        elif method == "tools/call":
+            try:
+                result = _mcp_call(params.get("name") or "",
+                                   params.get("arguments") or {})
+            except Exception as e:
+                logging.exception("mcp tool")
+                result = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            send({"jsonrpc": "2.0", "id": mid, "result": {
+                "content": [{"type": "text", "text": json.dumps(
+                    result, ensure_ascii=False)}],
+                "isError": not result.get("ok", True)}})
+        elif mid is not None:
+            send({"jsonrpc": "2.0", "id": mid, "error": {
+                "code": -32601, "message": f"Method not found: {method}"}})
+    return 0
+
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "PDFMaker/" + VERSION
@@ -3827,7 +4066,12 @@ def main(argv=None):
                     help="Open in the default browser instead of a native window")
     ap.add_argument("--no-window", "--no-browser", dest="no_window", action="store_true",
                     help="Serve only, open nothing (headless testing)")
+    ap.add_argument("--mcp", action="store_true",
+                    help="Run as an MCP server on stdio (for Claude Code / "
+                         "Muse on this computer)")
     args = ap.parse_args(argv)
+    if args.mcp:
+        return run_mcp()
     if _is_frozen():
         # After a rename-swap update this new instance deletes the
         # leftover PDFMaker_old.exe; the old instance may still be

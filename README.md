@@ -1,10 +1,33 @@
-# PDF Maker (standalone) — v1.3.3
+# PDF Maker (standalone) — v1.4.0
 
 ## ⬇ Download the Windows app
 
 **[Download PDFMaker.exe](https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe)** — no installation, just double-click to run.
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
+
+## MCP server (v1.4.0) — let an AI drive PDF Maker
+
+PDF Maker is also an [MCP](https://modelcontextprotocol.io) server, so an
+MCP client **on the same computer** (Claude Code, Muse, …) can list
+days/PDFs/images, delete/restore images (app trash, undo token), reorder
+pages, build PDFs and clear the dashboard. 17 tools, no extra install:
+
+- Windows EXE: `PDFMaker.exe --mcp`
+- From source: `python pdfmaker.py --mcp` (or `python pdfmaker_mcp.py`)
+
+Claude Code example:
+
+```
+claude mcp add pdfmaker -- "C:\path\to\PDFMaker.exe" --mcp
+```
+
+Order is never saved (same rule as the app): `move_page`/`reorder_pdf`
+return the new order, pass it to `build_pdf`. Deletes go to the app trash
+and come back with `restore_image` + the returned token.
+
+Note: MCP stdio is local to the PC running PDF Maker. A cloud assistant
+cannot reach it directly — that would need a tunnel/relay on the PC.
 
 ## Fits every screen (v1.3.3)
 
