@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.4.1
+# PDF Maker (standalone) — v1.5.0
 
 ## ⬇ Download the Windows app
 
@@ -6,12 +6,38 @@
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
 
+## Duplicates, quality, one-click report, Edit PDF (v1.5.0)
+
+- **★ Importance sorting** (Sort menu): important news on top, strongest
+  context first — edotco, GP/Grameenphone, Beximco, ASK, United, then
+  Robi/Banglalink/Teletalk/Pride; newspaper order breaks ties. Undoable.
+- **⧉ Duplicates**: finds exact copies and near duplicates (same clipping
+  re-saved/resized) in the open PDF, badges the extra copies, and can
+  delete all extras in one click (trash + Ctrl+Z undo, first copy kept).
+- **🔍 Quality**: blur detection (sharpness score per page; blurry/soft
+  flagged) plus cut-off headline detection (ink sliced by the image edge,
+  per edge with a %). Flagged pages get badges and can be selected for
+  review/delete. Heuristic — check flagged pages before deleting.
+- **⚡ Report (one-click)**: builds every PDF for the day in importance
+  order (the open PDF keeps your reorder/edits if you changed it) and
+  writes `Report summary - <date>.txt` into OutputPDF with page counts,
+  sizes, and duplicate/blurry/cut-off counts.
+- **✎ Edit PDF**: edit a built PDF in OutputPDF — reorder, delete,
+  duplicate and rotate pages, merge pages from another built PDF, save
+  as an edited copy or overwrite (a `.bak` backup is kept). Page objects
+  are copied, so quality/text are preserved. Encrypted PDFs and PDFs
+  with object/cross-reference streams are refused with a clear message.
+
+MCP gains the same powers: `sort_by_importance`, `find_duplicates`,
+`quality_scan`, `one_click_report`, `list_output_pdfs`, `pdf_pages`,
+`edit_pdf` (24 tools total).
+
 ## MCP server (v1.4.0) — let an AI drive PDF Maker
 
 PDF Maker is also an [MCP](https://modelcontextprotocol.io) server, so an
 MCP client **on the same computer** (Claude Code, Muse, …) can list
 days/PDFs/images, delete/restore images (app trash, undo token), reorder
-pages, build PDFs and clear the dashboard. 17 tools, no extra install:
+pages, build PDFs and clear the dashboard. 24 tools, no extra install:
 
 - Windows EXE: `PDFMaker.exe --mcp`
 - From source: `python pdfmaker.py --mcp` (or `python pdfmaker_mcp.py`)

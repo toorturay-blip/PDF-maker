@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -524,6 +524,468 @@ def reveal(path):
     except Exception as e:
         return {"ok": False, "error": f"Could not open folder: {e}"}
 
+
+
+# ---------------------------------------------------------------------------
+# Duplicate + blur detection, one-click report helpers, PDF page editing.
+# No new dependencies (the EXE build installs only Pillow/reportlab/
+# pywebview): duplicates use SHA-256 + a 64-bit dHash, blur uses the
+# variance of a Laplacian edge filter, and PDF editing copies page
+# objects directly (quality/text preserved) for ordinary PDFs.
+# ---------------------------------------------------------------------------
+_DUP_CACHE = {}
+_DUP_LOCK = threading.Lock()
+
+def _image_fingerprint(full):
+    """(size, sha256-or-None, dhash, aspect, blur_score) cached by
+    path+mtime+size. sha256 is filled lazily by _file_sha (only same-size
+    files need it for exact-duplicate checks)."""
+    st = os.stat(full)
+    key = f"{os.path.realpath(full)}|{st.st_mtime_ns}|{st.st_size}"
+    with _DUP_LOCK:
+        hit = _DUP_CACHE.get(key)
+    if hit:
+        return hit
+    from PIL import Image, ImageOps, ImageFilter
+    with Image.open(full) as im:
+        try:
+            im.draft("L", (512, 512 * 4))
+        except Exception:
+            pass
+        im = ImageOps.exif_transpose(im)
+        w, h = im.size
+        aspect = (w / h) if h else 0
+        gray = im.convert("L")
+        small = gray.resize((17, 16), Image.Resampling.BILINEAR)
+        px = list(small.getdata())
+        bits = 0
+        for row in range(16):
+            for col in range(16):
+                bits = (bits << 1) | (1 if px[row * 17 + col] > px[row * 17 + col + 1] else 0)
+        # Blur: variance of Laplacian on a <=512px-wide copy. Sharp
+        # newspaper text scores in the hundreds/thousands; a blurred
+        # scan collapses toward tens. Scale-free enough across scans
+        # because every image is measured at the same width.
+        bw = min(512, gray.width)
+        bg = gray.resize((bw, max(1, round(gray.height * bw / gray.width))),
+                         Image.Resampling.BILINEAR) if gray.width > bw else gray
+        lap = bg.filter(ImageFilter.Kernel(
+            (3, 3), (0, 1, 0, 1, -4, 1, 0, 1, 0), scale=1, offset=128))
+        data = list(lap.getdata())
+        mean = sum(data) / len(data) if data else 0
+        blur = sum((v - mean) ** 2 for v in data) / len(data) if data else 0
+        cutoff = _cutoff_edges(bg)
+        thumb = bytes(gray.resize((64, 64), Image.Resampling.BILINEAR).getdata())
+    out = {"size": st.st_size, "sha": None, "dhash": bits,
+           "aspect": aspect, "blur": round(float(blur), 1),
+           "cutoff": cutoff, "thumb": thumb, "width": w, "height": h}
+    with _DUP_LOCK:
+        if len(_DUP_CACHE) > 4000:
+            _DUP_CACHE.clear()
+        _DUP_CACHE[key] = out
+    return out
+
+def _file_sha(full, fp):
+    if fp.get("sha"):
+        return fp["sha"]
+    h = hashlib.sha256()
+    with open(full, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 256), b""):
+            h.update(chunk)
+    fp["sha"] = h.hexdigest()
+    return fp["sha"]
+
+
+def _cutoff_edges(gray):
+    """Detect a headline/text line cut off by the image edge.
+    Ink touching the outermost rows/columns on a mostly-white ground
+    means the crop sliced through text; a photo bleeding to the edge
+    is mostly dark, so it is not flagged. Returns per-edge
+    {score, level} plus the worst edge. Score ~ % of the edge length
+    where ink touches the border."""
+    w, h = gray.size
+    if w < 40 or h < 40:
+        return {"worst": None, "score": 0, "level": "ok", "edges": {}}
+    px = gray.load()
+    band = max(2, round(min(w, h) * 0.004))
+    def edge_stats(coords_along, get, depth_max):
+        # coords_along: positions along edge; get(along, depth)->value
+        touch = ink = total = 0
+        for a in coords_along:
+            hit = False
+            for d in range(band):
+                total += 1
+                if get(a, d) < 110:
+                    ink += 1; hit = True
+            if hit:
+                touch += 1
+        coverage = touch / max(1, len(coords_along))
+        ink_frac = ink / max(1, total)
+        # Strip just inside the edge: cut text sits on white paper,
+        # a photo bleeding to the edge does not.
+        strip = max(band + 4, round(depth_max * 0.06))
+        white = dark = cells = 0
+        row_ink = []
+        for d in range(strip):
+            r_ink = 0
+            for a in coords_along:
+                v = get(a, d); cells += 1
+                if v > 200:
+                    white += 1
+                if v < 110:
+                    dark += 1; r_ink += 1
+            row_ink.append(r_ink / max(1, len(coords_along)))
+        white_frac = white / max(1, cells)
+        # Solid headline bar sliced by the edge: solid ink at the
+        # border, then a white gap a little way in.
+        solid_bar = (coverage >= 0.7 and ink_frac >= 0.6
+                     and any(r < 0.05 for r in row_ink[band:]))
+        if solid_bar or (coverage >= 0.08 and ink_frac >= 0.01
+                         and white_frac >= 0.45):
+            level = "likely"
+        elif coverage >= 0.04 and ink_frac >= 0.005 and white_frac >= 0.35:
+            level = "possible"
+        else:
+            level = "ok"
+        return {"score": round(coverage * 100, 1),
+                "ink": round(ink_frac * 100, 1), "level": level}
+    edges = {
+        "top": edge_stats(range(w), lambda x, d: px[x, d], h),
+        "bottom": edge_stats(range(w), lambda x, d: px[x, h - 1 - d], h),
+        "left": edge_stats(range(h), lambda y, d: px[d, y], w),
+        "right": edge_stats(range(h), lambda y, d: px[w - 1 - d, y], w),
+    }
+    rank = {"ok": 0, "possible": 1, "likely": 2}
+    worst = max(edges, key=lambda e: (rank[edges[e]["level"]],
+                                      edges[e]["score"]))
+    return {"worst": worst if edges[worst]["level"] != "ok" else None,
+            "score": edges[worst]["score"],
+            "level": edges[worst]["level"], "edges": edges}
+
+def blur_level(score):
+    """Calibrated at 512px (sharp text ~1000+, blurred ~100):
+    <160 blurry, <400 soft."""
+    if score < 160:
+        return "blurry"
+    if score < 400:
+        return "soft"
+    return "sharp"
+
+# Importance sorting (owner rule): important news on top, strongest
+# context first — edotco / GP / Beximco / ASK / United are strongest.
+_IMPORTANCE_TIERS = [
+    (100, ("edotco",)),
+    (95, ("grameenphone", "gp")),
+    (90, ("beximco",)),
+    (85, ("ask",)),
+    (80, ("united",)),
+    (70, ("robi",)),
+    (68, ("banglalink",)),
+    (66, ("teletalk",)),
+    (60, ("pride",)),
+]
+
+def importance_score(text):
+    """Score a page by filename/source context. Strongest matching
+    tier wins, extra strong mentions add a little, front-page
+    signals break ties upward."""
+    t = " " + re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()) + " "
+    best = 0; hits = 0
+    for score, words in _IMPORTANCE_TIERS:
+        for w in words:
+            if f" {w} " in t:
+                best = max(best, score); hits += 1
+    score = best + min(4, max(0, hits - 1))
+    if re.search(r"\b(front page|page 1|p1|lead|headline)\b", t):
+        score += 3
+    return score
+
+def importance_order(images):
+    """images: plan image dicts (newspaper order). Stable sort,
+    strongest context first, newspaper order breaks ties."""
+    scored = [(importance_score(f"{i.get('file','')} {i.get('source','')} {i.get('rel','')}"), k, i)
+              for k, i in enumerate(images)]
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return scored
+
+
+def find_duplicates(entries):
+    """entries: [{rel,file,source,full,pdfs}] in display order.
+    Returns groups (exact = identical bytes; near = dHash distance <=14/256
+    with matching aspect). First item of each group is the keeper."""
+    fps = []
+    for e in entries:
+        try:
+            fps.append(_image_fingerprint(e["full"]))
+        except Exception:
+            fps.append(None)
+    parent = list(range(len(entries)))
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+    exact_pairs = set()
+    by_size = {}
+    for i, fp in enumerate(fps):
+        if fp and fp["size"] > 0:
+            by_size.setdefault(fp["size"], []).append(i)
+    for idxs in by_size.values():
+        if len(idxs) < 2:
+            continue
+        by_sha = {}
+        for i in idxs:
+            try:
+                by_sha.setdefault(_file_sha(entries[i]["full"], fps[i]), []).append(i)
+            except OSError:
+                pass
+        for same in by_sha.values():
+            for j in same[1:]:
+                union(same[0], j); exact_pairs.add((same[0], j))
+    for i in range(len(entries)):
+        if not fps[i]:
+            continue
+        for j in range(i + 1, len(entries)):
+            if not fps[j] or find(i) == find(j):
+                continue
+            a, b = fps[i]["aspect"], fps[j]["aspect"]
+            if not a or not b or abs(a - b) / max(a, b) > 0.02:
+                continue
+            if bin(fps[i]["dhash"] ^ fps[j]["dhash"]).count("1") > 14:
+                continue
+            # dHash alone collapses similar text layouts; require the
+            # actual pixels to match too (same clipping re-saved has a
+            # tiny mean difference, a different story does not).
+            ta, tb = fps[i].get("thumb"), fps[j].get("thumb")
+            if ta and tb and len(ta) == len(tb):
+                mad = sum(abs(x - y) for x, y in zip(ta, tb)) / len(ta)
+                if mad > 3:
+                    continue
+            union(i, j)
+    groups = {}
+    for i in range(len(entries)):
+        groups.setdefault(find(i), []).append(i)
+    out = []
+    for idxs in groups.values():
+        if len(idxs) < 2:
+            continue
+        shas = {fps[i].get("sha") for i in idxs if fps[i]}
+        kind = "exact" if len(shas) == 1 and None not in shas else "near"
+        items = []
+        for i in idxs:
+            e = entries[i]
+            items.append({"rel": e["rel"], "file": e["file"],
+                          "source": e.get("source", ""),
+                          "pdfs": e.get("pdfs", []),
+                          "size": fps[i]["size"] if fps[i] else 0,
+                          "index": i})
+        out.append({"kind": kind, "items": items,
+                    "keep": items[0]["rel"],
+                    "extras": [x["rel"] for x in items[1:]]})
+    out.sort(key=lambda g: g["items"][0]["index"])
+    return out
+
+# ---- minimal PDF page editor (object-copy; no new dependency) ----
+class PdfEditError(ValueError):
+    pass
+
+def _pdf_split(body):
+    """(dict_part, stream_part) — stream_part includes b'stream...endstream'."""
+    m = re.search(rb"(?m)^stream\r?\n", body)
+    if not m:
+        m = re.search(rb"stream\r?\n", body)
+    if not m:
+        return body, b""
+    return body[:m.start()], body[m.start():]
+
+def _pdf_ref(body, key):
+    d, _ = _pdf_split(body)
+    m = re.search(rb"/" + key + rb"\s+(\d+)\s+\d+\s+R", d)
+    return int(m.group(1)) if m else None
+
+def _pdf_dict_value(body, key):
+    """Raw value bytes for a top-level-ish key (ref/number/name/array)."""
+    d, _ = _pdf_split(body)
+    m = re.search(rb"/" + key + rb"\s+(\d+\s+\d+\s+R|-?[\d.]+|/[A-Za-z0-9_]+|\[[^\]]*\])", d)
+    return m.group(1) if m else None
+
+def _pdf_set_key(body, key, value):
+    """Set/replace /key value in the dict part; value=None removes a
+    simple value. Stream bytes are never touched."""
+    d, stream = _pdf_split(body)
+    pat = rb"/" + key + rb"\s+(\d+\s+\d+\s+R|-?[\d.]+|/[A-Za-z0-9_]+|\[[^\]]*\])"
+    if value is None:
+        d2 = re.sub(pat, b"", d, count=1)
+        return d2 + stream
+    if re.search(pat, d):
+        d2 = re.sub(pat, b"/" + key + b" " + value, d, count=1)
+    else:
+        idx = d.rfind(b">>")
+        if idx < 0:
+            raise PdfEditError("Unsupported PDF page structure.")
+        d2 = d[:idx] + b"/" + key + b" " + value + b" " + d[idx:]
+    return d2 + stream
+
+def _pdf_parse(data):
+    """Parse an ordinary (non-encrypted, no object/xref streams) PDF.
+    Returns {objects:{num:body}, root, info, pages_root, page_nums,
+    page_info:[{width,height,rotate}], tree_nodes:set}."""
+    if not data.startswith(b"%PDF-"):
+        raise PdfEditError("That file is not a PDF.")
+    if b"/ObjStm" in data or b"/Encrypt" in data:
+        raise PdfEditError("This PDF uses object streams or encryption, "
+                           "which Edit PDF cannot rewrite safely yet.")
+    objects = {}
+    for m in re.finditer(rb"(?m)^(\d+)\s+(\d+)\s+obj\b", data):
+        end = data.find(b"endobj", m.end())
+        if end < 0:
+            continue
+        body = data[m.end():end].strip(b"\r\n")
+        objects[int(m.group(1))] = body  # later (incremental) wins
+    if not objects:
+        raise PdfEditError("No PDF objects found — unsupported PDF.")
+    root = info = None
+    for m in re.finditer(rb"trailer\s*<<(.*?)>>", data, re.S):
+        rm = re.search(rb"/Root\s+(\d+)\s+\d+\s+R", m.group(1))
+        if rm:
+            root = int(rm.group(1))
+        im = re.search(rb"/Info\s+(\d+)\s+\d+\s+R", m.group(1))
+        if im:
+            info = int(im.group(1))
+    if root is None or root not in objects:
+        # xref-stream PDFs land here.
+        raise PdfEditError("This PDF uses a cross-reference stream, "
+                           "which Edit PDF cannot rewrite safely yet.")
+    pages_root = _pdf_ref(objects[root], b"Pages")
+    if pages_root is None or pages_root not in objects:
+        raise PdfEditError("PDF has no page tree.")
+    page_nums, page_info, tree_nodes = [], [], set()
+    def walk(num, inherited, depth=0):
+        if depth > 30 or num not in objects:
+            raise PdfEditError("Broken PDF page tree.")
+        body = objects[num]
+        d, _ = _pdf_split(body)
+        inh = dict(inherited)
+        for key in (b"MediaBox", b"CropBox", b"Rotate", b"Resources"):
+            v = _pdf_dict_value(body, key)
+            if v is not None:
+                inh[key] = v
+        if re.search(rb"/Type\s*/Page(?![A-Za-z])", d) or b"/Kids" not in d:
+            page_nums.append(num)
+            mb = inh.get(b"MediaBox", b"[0 0 595 842]")
+            nums = [float(x) for x in re.findall(rb"-?[\d.]+", mb)]
+            w = abs(nums[2] - nums[0]) if len(nums) == 4 else 595
+            h = abs(nums[3] - nums[1]) if len(nums) == 4 else 842
+            try:
+                rot = int(float(inh.get(b"Rotate", b"0"))) % 360
+            except ValueError:
+                rot = 0
+            page_info.append({"width": round(w, 1), "height": round(h, 1),
+                              "rotate": rot, "inherited": inh})
+            return
+        tree_nodes.add(num)
+        km = re.search(rb"/Kids\s*\[(.*?)\]", d, re.S)
+        if not km:
+            raise PdfEditError("Broken PDF page tree (no Kids).")
+        for ref in re.finditer(rb"(\d+)\s+\d+\s+R", km.group(1)):
+            walk(int(ref.group(1)), inh, depth + 1)
+    walk(pages_root, {})
+    if not page_nums:
+        raise PdfEditError("PDF has no pages.")
+    return {"objects": objects, "root": root, "info": info,
+            "pages_root": pages_root, "page_nums": page_nums,
+            "page_info": page_info, "tree_nodes": tree_nodes}
+
+def _pdf_remap_refs(body, offset):
+    d, stream = _pdf_split(body)
+    d = re.sub(rb"(\d+)\s+\d+\s+R",
+               lambda m: b"%d 0 R" % (int(m.group(1)) + offset), d)
+    return d + stream
+
+def pdf_edit_bytes(docs, pages):
+    """docs: {name: parsed}; pages: [{doc, src(0-based), rotate(add)}].
+    Returns new PDF bytes with pages in the given order (reorder /
+    delete / duplicate / rotate / merge across docs)."""
+    if not pages:
+        raise PdfEditError("Keep at least one page.")
+    main_name = pages[0]["doc"]
+    main = docs[main_name]
+    objects = {}
+    # Main doc objects as-is (generation normalised to 0 in dicts).
+    for num, body in main["objects"].items():
+        objects[num] = _pdf_remap_refs(body, 0)
+    offsets = {main_name: 0}
+    next_num = max(objects) + 1
+    for name, doc in docs.items():
+        if name == main_name:
+            continue
+        offsets[name] = next_num
+        for num, body in doc["objects"].items():
+            if num == doc["root"] or num in doc["tree_nodes"]:
+                continue
+            objects[next_num + num] = _pdf_remap_refs(body, next_num)
+        next_num += max(doc["objects"]) + 1
+    kids = []
+    used = set()
+    for spec in pages:
+        doc = docs[spec["doc"]]
+        src = int(spec["src"])
+        if not (0 <= src < len(doc["page_nums"])):
+            raise PdfEditError(f"Page {src + 1} does not exist in {spec['doc']}.")
+        orig_num = doc["page_nums"][src]
+        body = objects[offsets[spec["doc"]] + orig_num]
+        # Bake inherited page attributes in (flat page tree).
+        for key, val in doc["page_info"][src]["inherited"].items():
+            if _pdf_dict_value(body, key) is None:
+                v = val
+                rm = re.fullmatch(rb"(\d+)\s+\d+\s+R", v)
+                if rm:  # inherited ref belongs to the source doc
+                    v = b"%d 0 R" % (int(rm.group(1)) + offsets[spec["doc"]])
+                body = _pdf_set_key(body, key, v)
+        rot = (doc["page_info"][src]["rotate"] + int(spec.get("rotate") or 0)) % 360
+        body = _pdf_set_key(body, b"Rotate", str(rot).encode())
+        body = _pdf_set_key(body, b"Parent",
+                            b"%d 0 R" % main["pages_root"])
+        num = offsets[spec["doc"]] + orig_num
+        if num in used:  # duplicated page: clone the page object
+            num = next_num; next_num += 1
+        used.add(num)
+        objects[num] = body
+        kids.append(num)
+    # Flatten the main page tree.
+    proot = objects[main["pages_root"]]
+    kids_val = b"[" + b" ".join(b"%d 0 R" % k for k in kids) + b"]"
+    proot = _pdf_set_key(proot, b"Kids", kids_val)
+    proot = _pdf_set_key(proot, b"Count", str(len(kids)).encode())
+    proot = _pdf_set_key(proot, b"Parent", None)
+    objects[main["pages_root"]] = proot
+    # Drop now-orphaned intermediate page-tree nodes of the main doc.
+    for num in main["tree_nodes"]:
+        if num != main["pages_root"]:
+            objects.pop(num, None)
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets_out = {}
+    for num in sorted(objects):
+        offsets_out[num] = len(out)
+        out += b"%d 0 obj\n" % num + objects[num] + b"\nendobj\n"
+    xref = len(out)
+    size = max(objects) + 1
+    out += b"xref\n0 %d\n" % size
+    out += b"0000000000 65535 f \n"
+    for num in range(1, size):
+        if num in offsets_out:
+            out += b"%010d 00000 n \n" % offsets_out[num]
+        else:
+            out += b"0000000000 65535 f \n"
+    trailer = b"<< /Size %d /Root %d 0 R" % (size, main["root"])
+    if main["info"] and main["info"] in objects:
+        trailer += b" /Info %d 0 R" % main["info"]
+    trailer += b" >>"
+    out += b"trailer\n" + trailer + b"\nstartxref\n%d\n%%%%EOF\n" % xref
+    return bytes(out)
 
 
 # ---------------------------------------------------------------------------
@@ -1584,6 +2046,14 @@ class Tool:
         return {"ok": True, "pages": len(files)}
 
     def _build_one(self, files, out_dir, name, comp, smart, qual, cfg, edits=None):
+        try:
+            self._build_file(files, out_dir, name, comp, smart, qual, cfg, edits)
+        finally:
+            self.running = False
+
+    def _build_file(self, files, out_dir, name, comp, smart, qual, cfg, edits=None):
+        """Build one PDF, emit progress events, return (ok,msg,pages,secs).
+        Caller owns self.running."""
         t0 = time.time()
         tmp = os.path.join(out_dir, ".building-" + name)
         try:
@@ -1605,17 +2075,382 @@ class Tool:
                        out=out_dir, msg=msg)
             if good and cfg.get("auto_open", True):
                 reveal(out_dir)
+            return bool(good), msg, pages, round(time.time() - t0, 1)
         except Exception as e:
             logging.exception("build one")
             self._emit(ev="build_done", pdf=name, ok=False, pages=0,
                        total=len(files), out=out_dir, msg=f"Failed: {e}")
+            return False, f"Failed: {e}", 0, round(time.time() - t0, 1)
         finally:
             try:
                 if os.path.exists(tmp):
                     os.remove(tmp)
             except OSError:
                 pass
+
+    # ---- duplicate / blur / cut-off detection ----
+    def _scan_entries(self, a):
+        """Images to scan: one PDF (name) or every PDF in the day.
+        Returns (entries, error_dict_or_None)."""
+        p = (a.get("path") or "").strip().strip('"')
+        if not os.path.isdir(p):
+            return None, {"ok": False, "error": "That folder doesn't exist."}
+        plan = self.api_plan({"path": p})
+        if not plan.get("ok"):
+            return None, plan
+        name = (a.get("name") or "").strip()
+        entries, by_rel = [], {}
+        for entry in plan["pdfs"]:
+            if name and entry["name"] != name:
+                continue
+            for img in entry["images"]:
+                key = img["rel"].lower()
+                if key in by_rel:
+                    if entry["name"] not in by_rel[key]["pdfs"]:
+                        by_rel[key]["pdfs"].append(entry["name"])
+                    continue
+                full = _inside(p, img["rel"])
+                if not full or not os.path.isfile(full):
+                    continue
+                e = {"rel": img["rel"], "file": img["file"],
+                     "source": img.get("source", ""), "full": full,
+                     "pdfs": [entry["name"]]}
+                by_rel[key] = e
+                entries.append(e)
+        if name and not entries:
+            return None, {"ok": False,
+                          "error": f"PDF not found in that folder: {name}"}
+        return entries, None
+
+    def api_duplicates(self, a):
+        """Exact (identical bytes) + near (same clipping re-saved)
+        duplicates in one PDF, or the whole day when name is omitted."""
+        entries, err = self._scan_entries(a)
+        if err:
+            return err
+        groups = find_duplicates(entries)
+        extras = sum(len(g["extras"]) for g in groups)
+        return {"ok": True, "scanned": len(entries), "groups": groups,
+                "duplicate_groups": len(groups), "extra_copies": extras}
+
+    def api_quality_scan(self, a):
+        """Blur + cut-off headline check per image, worst first.
+        {path, name?} — one PDF or the whole day."""
+        entries, err = self._scan_entries(a)
+        if err:
+            return err
+        items = []
+        for i, e in enumerate(entries):
+            try:
+                fp = _image_fingerprint(e["full"])
+            except Exception as ex:
+                items.append({"rel": e["rel"], "file": e["file"],
+                              "source": e["source"], "index": i,
+                              "error": f"Could not read image: {ex}"})
+                continue
+            items.append({
+                "rel": e["rel"], "file": e["file"], "source": e["source"],
+                "pdfs": e["pdfs"], "index": i, "size": fp["size"],
+                "blur_score": fp["blur"], "blur_level": blur_level(fp["blur"]),
+                "cutoff": fp.get("cutoff") or {"level": "ok", "worst": None,
+                                               "score": 0, "edges": {}}})
+        rank = {"likely": 2, "possible": 1, "ok": 0}
+        items.sort(key=lambda x: (
+            -rank.get((x.get("cutoff") or {}).get("level", "ok"), 0),
+            x.get("blur_score", 99999)))
+        return {"ok": True, "scanned": len(entries), "items": items,
+                "blurry": sum(1 for x in items
+                              if x.get("blur_level") == "blurry"),
+                "soft": sum(1 for x in items
+                            if x.get("blur_level") == "soft"),
+                "cutoff_likely": sum(1 for x in items
+                                     if (x.get("cutoff") or {}).get("level") == "likely"),
+                "cutoff_possible": sum(1 for x in items
+                                       if (x.get("cutoff") or {}).get("level") == "possible")}
+
+    def api_importance(self, a):
+        """Importance order for one PDF: important news top, strongest
+        context first (edotco/GP/Beximco/ASK/United). Returns the
+        order + scores; nothing is saved."""
+        entries, err = self._scan_entries(a)
+        if err:
+            return err
+        if not (a.get("name") or "").strip():
+            return {"ok": False, "error": "Name the PDF to sort."}
+        images = [{"rel": e["rel"], "file": e["file"],
+                   "source": e["source"]} for e in entries]
+        scored = importance_order(images)
+        return {"ok": True, "name": a["name"],
+                "order": [i["rel"] for _s, _k, i in scored],
+                "pages": [{"rel": i["rel"], "file": i["file"],
+                           "score": sc} for sc, _k, i in scored],
+                "note": "Order is not saved; pass it to build_pdf."}
+
+    # ---- one-click report: build every PDF + summary ----
+    def api_report_all(self, a):
+        """Build ALL PDFs for the day in one click (default newspaper
+        order; the PDF open on screen keeps its reorder/edits when
+        passed as current={name,order,edits}), then write a summary
+        report into OutputPDF. Progress via api_progress events
+        (build_* per PDF, report_done at the end)."""
+        p = (a.get("path") or "").strip().strip('"')
+        if not os.path.isdir(p):
+            return {"ok": False, "error": "That folder doesn't exist."}
+        cfg = load_config()
+        plan = self.api_plan({"path": p})
+        if not plan.get("ok"):
+            return plan
+        if not plan["pdfs"]:
+            return {"ok": False, "error": "No PDFs to build in this folder."}
+        try:
+            tasks = build_tasks(p, cfg, create_out=False)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        comp = smart = True; qual = 65
+        for _f, _o, c, sm, q in tasks:
+            comp, smart, qual = c, sm, q
+            break
+        current = a.get("current") or {}
+        jobs = []
+        for entry in plan["pdfs"]:
+            name = entry["name"]
+            # Important news on top (strongest context first); the
+            # open PDF's own reorder below overrides this.
+            rels = [i["rel"] for _s, _k, i in
+                    importance_order(entry["images"])]
+            edits = {}
+            if current.get("name") == name and current.get("order"):
+                order = [str(r).replace("\\", "/") for r in current["order"]]
+                if sorted(x.lower() for x in order) != sorted(x.lower() for x in rels):
+                    return {"ok": False, "error":
+                            "Page list changed for the open PDF — reopen it and try again."}
+                by_lower = {r.lower(): r for r in rels}
+                rels = [by_lower[x.lower()] for x in order]
+                raw = current.get("edits") or {}
+                if isinstance(raw, dict):
+                    for rel, ed in raw.items():
+                        clean = by_lower.get(str(rel).replace("\\", "/").lower())
+                        norm = normalize_edit(ed)
+                        if clean and norm:
+                            edits[clean] = norm
+            files = [_inside(p, r) for r in rels]
+            if any(not f or not os.path.isfile(f) for f in files):
+                return {"ok": False,
+                        "error": f"Some pages of {name} are missing — reopen the day."}
+            edit_list = [edits.get(r) for r in rels]
+            jobs.append((name, files, edit_list))
+        with self.lock:
+            if self.running:
+                return {"ok": False,
+                        "error": "A PDF is already building — wait for it to finish."}
+            self.running = True
+        threading.Thread(target=self._report_all,
+                         args=(p, jobs, comp, smart, qual, cfg),
+                         daemon=True, name="PDFMakerReport").start()
+        return {"ok": True, "pdfs": len(jobs),
+                "pages": sum(len(j[1]) for j in jobs)}
+
+    def _report_all(self, day, jobs, comp, smart, qual, cfg):
+        t0 = time.time()
+        out_dir = os.path.join(day, "OutputPDF")
+        results = []
+        try:
+            self._emit(ev="report_begin", total=len(jobs))
+            for name, files, edits in jobs:
+                # _build_file auto-opens the folder per PDF; suppress
+                # until the whole report is done.
+                quiet = dict(cfg); quiet["auto_open"] = False
+                ok, msg, pages, secs = self._build_file(
+                    files, out_dir, name, comp, smart, qual, quiet, edits)
+                size = 0
+                try:
+                    size = os.path.getsize(os.path.join(out_dir, name))
+                except OSError:
+                    pass
+                results.append({"name": name, "ok": ok, "pages": pages,
+                                "secs": secs, "size": size, "msg": msg})
+            dup = self.api_duplicates({"path": day})
+            qual_scan = self.api_quality_scan({"path": day})
+            date_str = detect_date(os.path.basename(os.path.normpath(day)))
+            lines = [f"Media monitoring report — {date_str}",
+                     f"Built {sum(1 for r in results if r['ok'])}/{len(results)} PDFs, "
+                     f"{sum(r['pages'] for r in results)} pages, "
+                     f"in {round(time.time() - t0, 1)}s", ""]
+            for r in results:
+                lines.append(
+                    f"{'OK ' if r['ok'] else 'FAIL'}  {r['name']} — "
+                    f"{r['pages']} page(s), {r['size'] / 1048576:.2f} MB, {r['secs']}s")
+                if not r["ok"]:
+                    lines.append(f"      {r['msg']}")
+            lines += ["",
+                      f"Duplicates: {dup.get('duplicate_groups', 0)} group(s), "
+                      f"{dup.get('extra_copies', 0)} extra copy/copies",
+                      f"Blurry images: {qual_scan.get('blurry', 0)} "
+                      f"(soft: {qual_scan.get('soft', 0)})",
+                      f"Cut-off headline likely: {qual_scan.get('cutoff_likely', 0)} "
+                      f"(possible: {qual_scan.get('cutoff_possible', 0)})"]
+            summary_name = f"Report summary - {date_str}.txt"
+            summary_path = os.path.join(out_dir, summary_name)
+            try:
+                os.makedirs(out_dir, exist_ok=True)
+                with open(summary_path, "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines) + "\n")
+            except OSError:
+                summary_name = ""
+            built = sum(1 for r in results if r["ok"])
+            self._emit(ev="report_done", ok=built == len(results),
+                       built=built, total=len(results),
+                       pages=sum(r["pages"] for r in results),
+                       secs=round(time.time() - t0, 1), out=out_dir,
+                       summary=summary_name, results=results,
+                       duplicates=dup.get("extra_copies", 0),
+                       blurry=qual_scan.get("blurry", 0),
+                       cutoff=qual_scan.get("cutoff_likely", 0),
+                       msg=f"Report done — {built}/{len(results)} PDFs built")
+            if cfg.get("auto_open", True):
+                reveal(out_dir)
+        except Exception as e:
+            logging.exception("one-click report")
+            self._emit(ev="report_done", ok=False, built=0, total=len(jobs),
+                       out=out_dir, msg=f"Report failed: {e}")
+        finally:
             self.running = False
+
+    # ---- edit an existing PDF in OutputPDF ----
+    def _output_pdf_path(self, a, key="name"):
+        p = (a.get("path") or "").strip().strip('"')
+        name = os.path.basename((a.get(key) or "").strip())
+        if not os.path.isdir(p):
+            return None, None, {"ok": False, "error": "That folder doesn't exist."}
+        if not name.lower().endswith(".pdf"):
+            return None, None, {"ok": False, "error": "Bad PDF name."}
+        full = os.path.join(p, "OutputPDF", name)
+        if not os.path.isfile(full):
+            return None, None, {"ok": False,
+                                "error": f"Not in OutputPDF: {name} — build it first."}
+        return p, full, None
+
+    def api_pdf_list(self, a):
+        """Built PDFs in OutputPDF with page counts (for Edit PDF)."""
+        p = (a.get("path") or "").strip().strip('"')
+        if not os.path.isdir(p):
+            return {"ok": False, "error": "That folder doesn't exist."}
+        out_dir = os.path.join(p, "OutputPDF")
+        pdfs = []
+        try:
+            names = sorted(n for n in os.listdir(out_dir)
+                           if n.lower().endswith(".pdf"))
+        except OSError:
+            names = []
+        for name in names:
+            full = os.path.join(out_dir, name)
+            item = {"name": name, "size": os.path.getsize(full),
+                    "modified": int(os.path.getmtime(full))}
+            try:
+                with open(full, "rb") as f:
+                    item["pages"] = len(_pdf_parse(f.read())["page_nums"])
+            except Exception as e:
+                item["pages"] = None
+                item["error"] = str(e)
+            pdfs.append(item)
+        return {"ok": True, "pdfs": pdfs, "out": out_dir}
+
+    def api_pdf_pages(self, a):
+        _p, full, err = self._output_pdf_path(a)
+        if err:
+            return err
+        try:
+            with open(full, "rb") as f:
+                doc = _pdf_parse(f.read())
+        except PdfEditError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "name": os.path.basename(full),
+                "pages": [{"page": i + 1, "width": pi["width"],
+                           "height": pi["height"], "rotate": pi["rotate"]}
+                          for i, pi in enumerate(doc["page_info"])]}
+
+    def api_pdf_edit(self, a):
+        """Reorder/delete/duplicate/rotate/merge pages of a built PDF.
+        {path, name, pages:[{doc?,src,rotate?}], mode:copy|overwrite,
+        out_name?} src is 0-based; doc defaults to name (merge = pages
+        from another OutputPDF file). Overwrite keeps a .bak backup."""
+        p, full, err = self._output_pdf_path(a)
+        if err:
+            return err
+        name = os.path.basename(full)
+        pages_in = a.get("pages") or []
+        if not isinstance(pages_in, list) or not pages_in:
+            return {"ok": False, "error": "Keep at least one page."}
+        if len(pages_in) > 2000:
+            return {"ok": False, "error": "Too many pages."}
+        specs, docs = [], {}
+        for spec in pages_in:
+            if not isinstance(spec, dict):
+                return {"ok": False, "error": "Bad page list."}
+            doc_name = os.path.basename(str(spec.get("doc") or name))
+            try:
+                src = int(spec.get("src"))
+                rotate = int(spec.get("rotate") or 0)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "Bad page list."}
+            if rotate % 90:
+                return {"ok": False, "error": "Rotate must be 0/90/180/270."}
+            if doc_name not in docs:
+                _p2, doc_full, err2 = self._output_pdf_path(
+                    {"path": p, "name": doc_name})
+                if err2:
+                    return err2
+                try:
+                    with open(doc_full, "rb") as f:
+                        docs[doc_name] = _pdf_parse(f.read())
+                except PdfEditError as e:
+                    return {"ok": False, "error": f"{doc_name}: {e}"}
+            specs.append({"doc": doc_name, "src": src, "rotate": rotate})
+        # Main doc first so its catalog/page-tree is the output's.
+        if specs[0]["doc"] != name:
+            return {"ok": False, "error":
+                    "First page must come from the PDF being edited."}
+        try:
+            data = pdf_edit_bytes(docs, specs)
+            _pdf_parse(data)  # never write a PDF we cannot re-read
+        except PdfEditError as e:
+            return {"ok": False, "error": str(e)}
+        out_dir = os.path.join(p, "OutputPDF")
+        mode = a.get("mode") or "copy"
+        backup = ""
+        if mode == "overwrite":
+            out_name = name
+            stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup = f"{name}.{stamp}.bak"
+            try:
+                import shutil
+                shutil.copy2(full, os.path.join(out_dir, backup))
+            except OSError as e:
+                return {"ok": False, "error": f"Backup failed, not overwritten: {e}"}
+        else:
+            out_name = os.path.basename((a.get("out_name") or "").strip())
+            if not out_name.lower().endswith(".pdf"):
+                stem = os.path.splitext(name)[0]
+                out_name = f"{stem} (edited).pdf"
+                n = 2
+                while os.path.exists(os.path.join(out_dir, out_name)):
+                    out_name = f"{stem} (edited {n}).pdf"; n += 1
+        tmp = os.path.join(out_dir, ".editing-" + out_name)
+        try:
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, os.path.join(out_dir, out_name))
+        except OSError as e:
+            return {"ok": False, "error": f"Could not save edited PDF: {e}"}
+        finally:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+        return {"ok": True, "name": out_name, "pages": len(specs),
+                "size": len(data), "backup": backup, "out": out_dir}
+
 
     def api_config(self, a):
         return {"ok": True, "cfg": load_config(), "defaults": DEFAULT_CONFIG}
@@ -1937,6 +2772,34 @@ html,body{overflow-x:hidden}
 .edited-badge{display:none;background:#ff9500;color:#fff;font-weight:700;border-radius:980px;
  padding:2px 9px;font-size:11.5px;white-space:nowrap;flex:none}
 .pg.edited .edited-badge{display:inline-block}
+.q-badge{display:none;font-weight:700;border-radius:980px;padding:2px 9px;
+ font-size:11.5px;white-space:nowrap;flex:none;color:#fff}
+.q-badge.dup{background:#af52de}.q-badge.blur{background:#d70015}
+.q-badge.cut{background:#b25e09}
+.pg.is-dup .q-badge.dup,.pg.is-blur .q-badge.blur,.pg.is-cut .q-badge.cut{display:inline-block}
+/* tool modal: duplicates / quality / edit PDF */
+#toolModal{position:fixed;inset:0;z-index:110;background:rgba(0,0,0,.45);
+ display:none;align-items:center;justify-content:center;padding:18px}
+#toolModal.open{display:flex}
+.tm-card{background:var(--card);color:var(--text);border-radius:16px;
+ box-shadow:var(--shadow);width:min(760px,96vw);max-height:92vh;
+ display:flex;flex-direction:column;overflow:hidden}
+.tm-head{display:flex;align-items:center;gap:10px;padding:14px 18px;
+ border-bottom:1px solid var(--border)}
+.tm-head h3{margin:0;font-size:16px;flex:1;min-width:0}
+.tm-body{padding:14px 18px;overflow-y:auto;font-size:13.5px;line-height:1.5}
+.tm-foot{display:flex;gap:8px;flex-wrap:wrap;padding:12px 18px;
+ border-top:1px solid var(--border)}
+.tm-row{display:flex;align-items:center;gap:8px;padding:7px 0;
+ border-bottom:1px solid var(--border)}
+.tm-row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tm-tag{font-weight:700;border-radius:980px;padding:1px 8px;font-size:11px;color:#fff;flex:none}
+.tm-tag.exact{background:#af52de}.tm-tag.near{background:#7d7aff}
+.tm-tag.blurry,.tm-tag.likely{background:#d70015}
+.tm-tag.soft,.tm-tag.possible{background:#b25e09}
+.tm-tag.sharp,.tm-tag.ok{background:#248a3d}
+.tm-body select{padding:6px 8px;border-radius:8px;border:1px solid var(--border);
+ background:var(--card);color:var(--text);max-width:100%}
 @media (prefers-color-scheme:dark){
  :root{--side:#242426;--glass:#1c1c1e;--page-shadow:0 2px 10px rgba(0,0,0,.5)}
  .pg-head{background:#2c2c2e}.pg-skel{background:#2c2c2e}
@@ -2069,7 +2932,7 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.3.3</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.5.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -2117,6 +2980,7 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
         <button class="btn small" id="roBottom" title="Send selected to bottom (B)">⤓ Bottom</button>
         <select id="roSort" title="Sort helpers (undoable)">
           <option value="">Sort…</option>
+          <option value="importance">★ Importance (edotco/GP first)</option>
           <option value="news">Newspaper order</option>
           <option value="name">Filename A–Z</option>
           <option value="rev">Reverse current</option>
@@ -2136,6 +3000,10 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
         <label>Zoom <select id="roZoom">
           <option value="50">50%</option><option value="75">75%</option>
           <option value="100" selected>Fit</option></select></label>
+        <button class="btn small" id="roReport" title="One-click report: build every PDF for this day + summary">⚡ Report</button>
+        <button class="btn small" id="roDup" title="Find duplicate images in this PDF">⧉ Duplicates</button>
+        <button class="btn small" id="roQuality" title="Blur + cut-off headline check for this PDF">🔍 Quality</button>
+        <button class="btn small" id="roEditPdf" title="Edit a built PDF: reorder / delete / rotate / merge pages">✎ Edit PDF</button>
         <button class="btn small" id="roClear" title="Clear dashboard (files are not deleted)">Clear</button>
         <button class="btn small" id="roReset" title="Back to built-in newspaper order (undoable)">Default order</button>
         <button class="btn small" id="roOpen" title="Open the OutputPDF folder">Open Output</button>
@@ -2221,6 +3089,14 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
    <button class="btn" id="lbRemove" style="display:none">Remove edit</button>
    <button class="btn" id="lbDelete" style="color:#c00;border-color:#e5b4b4">🗑 Delete image</button>
   </div>
+ </div>
+</div>
+<div id="toolModal" role="dialog" aria-modal="true">
+ <div class="tm-card">
+  <div class="tm-head"><h3 id="tmTitle"></h3>
+   <button class="btn small" id="tmClose">✕ Close</button></div>
+  <div class="tm-body" id="tmBody"></div>
+  <div class="tm-foot" id="tmFoot"></div>
  </div>
 </div>
 <div id="toasts"></div>
@@ -2336,7 +3212,8 @@ const S = {
   plan: [], planPath: "", pdf: null, items: [], loaded: "",
   zoom: 100, mode: "list", sel: -1, selSet: new Set(), anchor: -1,
   undo: [], redo: [], searchIdx: -1, dragging: false, marquee: false,
-  cfg: null, settingsLoaded: false,
+  cfg: null, settingsLoaded: false, reporting: false,
+  dupRels: new Set(), blurRels: new Set(), cutRels: new Set(),
   update: null, updateToasted: "", updateRetryAt: 0,
 };
 let uiSaveTimer = null;
@@ -2423,8 +3300,24 @@ async function poll() {
         $("#roSave").textContent = "Building " + ev.n + "/" + ev.total + "…";
         $("#sidePrimary").textContent = "Building " + ev.n + "/" + ev.total + "…";
       }
+      if (ev.ev === "report_done") {
+        S.reporting = false; S.building = false;
+        $("#roSave").textContent = "💾 Save PDF";
+        $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
+        (ev.results || []).forEach(r => { if (r.ok) S.builtSet.add(r.name); });
+        toast(ev.msg + (ev.summary ? " · " + ev.summary : "") +
+          " · duplicates " + (ev.duplicates || 0) + ", blurry " + (ev.blurry || 0) +
+          ", cut-off " + (ev.cutoff || 0), ev.ok ? "ok" : "error", 6000);
+        loadDays(); renderPdfList(); updateBar();
+      }
       if (ev.ev === "build_done") {
         const wasMine = S.building;
+        if (S.reporting) {  // one-click report: more PDFs still coming
+          if (ev.ok) S.builtSet.add(ev.pdf);
+          $("#roSave").textContent = "⚡ Report…";
+          renderPdfList(); updateBar();
+          return;
+        }
         S.building = false;
         $("#roSave").textContent = "💾 Save PDF";
         $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
@@ -2588,6 +3481,7 @@ function renderPdfList() {
   t.title = S.pdf || "";
 }
 function selectPdf(name) {
+  S.dupRels = new Set(); S.blurRels = new Set(); S.cutRels = new Set();
   S.edits = {}; S.builtEdits = "{}";
   const p = S.plan.find(x => x.name === name);
   S.items = p ? p.images.slice() : [];
@@ -2611,6 +3505,9 @@ function buildPages() {
         <span class="pg-num"></span>
         <span class="pg-name" title="${esc(it.file)}">${esc(it.file)}<br><span class="src">${esc(it.source)}</span></span>
         <span class="edited-badge" title="Crop/padding edit — applies to the PDF">Edited</span>
+        <span class="q-badge dup" title="Duplicate of another page">Duplicate</span>
+        <span class="q-badge blur" title="Blurry image">Blurry</span>
+        <span class="q-badge cut" title="Headline/text may be cut off at the edge">Cut-off?</span>
         <span class="pg-act">
           <button class="btn" data-a="top" title="Send to top (T)">⤒</button>
           <button class="btn" data-a="up" title="Move up (↑)">▲</button>
@@ -2642,6 +3539,9 @@ function syncDom() {
     wrap.appendChild(pg);  // re-append in order; nodes/images preserved
     pg.dataset.i = i;
     pg.classList.toggle("edited", !!S.edits[it.rel]);
+    pg.classList.toggle("is-dup", S.dupRels.has(it.rel));
+    pg.classList.toggle("is-blur", S.blurRels.has(it.rel));
+    pg.classList.toggle("is-cut", S.cutRels.has(it.rel));
     $(".pg-num", pg).textContent = "Page " + (i + 1);
   });
   scroller.scrollTop = keep;
@@ -2664,6 +3564,10 @@ function updateBar() {
   $("#roSave").disabled = !S.pdf || S.building;
   if (S.tab === "order") $("#sidePrimary").disabled = !S.pdf || S.building;
   $("#roReset").disabled = !S.pdf;
+  $("#roReport").disabled = !S.path || S.building;
+  $("#roDup").disabled = !S.pdf || S.building;
+  $("#roQuality").disabled = !S.pdf || S.building;
+  $("#roEditPdf").disabled = !S.path || S.building;
   $("#roUndo").disabled = !S.undo.length;
   $("#roRedo").disabled = !S.redo.length;
 }
@@ -3210,6 +4114,20 @@ $("#roUndo").onclick = undo;
 $("#roRedo").onclick = redo;
 $("#roTop").onclick = () => sendSelected(0, "Sent to top");
 $("#roBottom").onclick = () => sendSelected(S.items.length - 1, "Sent to bottom");
+const IMPORTANCE_TIERS = [[100,["edotco"]],[95,["grameenphone","gp"]],
+  [90,["beximco"]],[85,["ask"]],[80,["united"]],[70,["robi"]],
+  [68,["banglalink"]],[66,["teletalk"]],[60,["pride"]]];
+function importanceScore(it) {
+  const t = " " + (it.file + " " + it.source + " " + it.rel)
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ";
+  let best = 0, hits = 0;
+  for (const [score, words] of IMPORTANCE_TIERS)
+    for (const w of words)
+      if (t.includes(" " + w + " ")) { best = Math.max(best, score); hits++; }
+  let score = best + Math.min(4, Math.max(0, hits - 1));
+  if (/\b(front page|page 1|p1|lead|headline)\b/.test(t)) score += 3;
+  return score;
+}
 $("#roSort").onchange = () => {
   const v = $("#roSort").value; $("#roSort").value = "";
   if (!v || !S.items.length) return;
@@ -3217,6 +4135,12 @@ $("#roSort").onchange = () => {
   else if (v === "name") {
     const sorted = S.items.slice().sort((a, b) => a.file.localeCompare(b.file));
     if (commit(sorted, { select: [0] })) toast("Sorted by filename (undoable)", "ok", 1800);
+  } else if (v === "importance") {
+    const sorted = S.items.map((it, k) => [importanceScore(it), k, it])
+      .sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(x => x[2]);
+    if (commit(sorted, { select: [0], scrollTo: 0 }))
+      toast("★ Important news on top — edotco/GP/Beximco/ASK/United first (undoable)", "ok", 2600);
+    else toast("Already in importance order", "", 1600);
   } else if (v === "news") resetOrder();
 };
 $("#roJump").addEventListener("keydown", e => {
@@ -3276,6 +4200,220 @@ $("#roKeysBtn").onclick = () => {
   const k = $("#roKeys");
   k.style.display = k.style.display === "block" ? "none" : "block";
 };
+/* ---- tool modal: duplicates / quality / edit PDF ---- */
+function openToolModal(title, bodyHtml, footHtml) {
+  $("#tmTitle").textContent = title;
+  $("#tmBody").innerHTML = bodyHtml;
+  $("#tmFoot").innerHTML = footHtml || "";
+  $("#toolModal").classList.add("open");
+}
+function closeToolModal() { $("#toolModal").classList.remove("open"); }
+$("#tmClose").onclick = closeToolModal;
+$("#toolModal").addEventListener("pointerdown", e => {
+  if (e.target.id === "toolModal") closeToolModal();
+});
+function pageNo(rel) { const i = idxOfRel(rel); return i >= 0 ? i + 1 : "?"; }
+function selectRels(rels) {
+  const idx = rels.map(idxOfRel).filter(i => i >= 0);
+  if (!idx.length) return;
+  S.selSet = new Set(idx); S.sel = idx[0]; S.anchor = idx[0];
+  paintSelection(); updateBar(); scrollToPage(idx[0], true);
+}
+async function runDuplicates() {
+  if (!S.pdf) return;
+  openToolModal("Duplicates — " + shortName(S.pdf),
+    '<p class="sub">Scanning ' + S.items.length + ' pages…</p>');
+  const r = await api("pdf_duplicates", { path: S.path, name: S.pdf }, 180000);
+  if (!r.ok) { $("#tmBody").innerHTML = '<p>' + esc(r.error || "Scan failed") + "</p>"; return; }
+  S.dupRels = new Set();
+  r.groups.forEach(g => g.extras.forEach(rel => S.dupRels.add(rel)));
+  syncDom();
+  if (!r.groups.length) {
+    $("#tmBody").innerHTML = "<p>✅ No duplicates in this PDF (" +
+      r.scanned + " pages scanned).</p>";
+    return;
+  }
+  const allExtras = r.groups.flatMap(g => g.extras);
+  $("#tmBody").innerHTML =
+    "<p><b>" + r.duplicate_groups + " duplicate group(s)</b> · " +
+    r.extra_copies + " extra copy/copies. First page of each group is kept.</p>" +
+    r.groups.map((g, gi) =>
+      '<div style="margin-top:10px"><span class="tm-tag ' + g.kind + '">' +
+      (g.kind === "exact" ? "Exact copy" : "Near duplicate") + "</span> " +
+      g.items.map((it, k) =>
+        (k ? " = " : "") + "<b>Page " + pageNo(it.rel) + "</b> " + esc(it.file) +
+        (k ? "" : " (keep)")).join("") +
+      ' <button class="btn small" data-sel="' + gi + '">Select extras</button></div>'
+    ).join("");
+  $$("#tmBody [data-sel]").forEach(b => b.onclick = () => {
+    selectRels(r.groups[+b.dataset.sel].extras); closeToolModal();
+  });
+  $("#tmFoot").innerHTML =
+    '<button class="btn pri" id="tmDelExtras">🗑 Delete all ' + allExtras.length +
+    ' extra copies</button><span class="sub">Moves to trash — Ctrl+Z undo.</span>';
+  $("#tmDelExtras").onclick = async () => {
+    closeToolModal();
+    await deleteIndices(allExtras.map(idxOfRel).filter(i => i >= 0));
+    S.dupRels = new Set(); syncDom();
+  };
+}
+async function runQuality() {
+  if (!S.pdf) return;
+  openToolModal("Quality check — " + shortName(S.pdf),
+    '<p class="sub">Checking blur + cut-off headlines on ' +
+    S.items.length + ' pages…</p>');
+  const r = await api("pdf_quality_scan", { path: S.path, name: S.pdf }, 180000);
+  if (!r.ok) { $("#tmBody").innerHTML = '<p>' + esc(r.error || "Scan failed") + "</p>"; return; }
+  S.blurRels = new Set(r.items.filter(x => x.blur_level === "blurry").map(x => x.rel));
+  S.cutRels = new Set(r.items.filter(x => x.cutoff && x.cutoff.level === "likely").map(x => x.rel));
+  syncDom();
+  const bad = r.items.filter(x => x.blur_level !== "sharp" ||
+    (x.cutoff && x.cutoff.level !== "ok") || x.error);
+  $("#tmBody").innerHTML =
+    "<p>Scanned " + r.scanned + " pages · <b>" + r.blurry + " blurry</b>, " +
+    r.soft + " soft · <b>" + r.cutoff_likely + " cut-off headline likely</b>, " +
+    r.cutoff_possible + " possible.</p>" +
+    (bad.length ? bad.map(x => {
+      const cut = x.cutoff && x.cutoff.level !== "ok"
+        ? ' <span class="tm-tag ' + x.cutoff.level + '">cut-off ' +
+          esc(x.cutoff.worst || "") + " " + x.cutoff.score + "%</span>" : "";
+      return '<div class="tm-row"><span class="grow"><b>Page ' + pageNo(x.rel) +
+        "</b> " + esc(x.file) + "</span>" +
+        (x.error ? '<span class="tm-tag likely">unreadable</span>'
+          : '<span class="tm-tag ' + x.blur_level + '">' + x.blur_level +
+            " " + x.blur_score + "</span>") + cut +
+        ' <button class="btn small" data-go="' + esc(x.rel) + '">View</button></div>';
+    }).join("")
+    : "<p>✅ All pages sharp, no cut-off headlines found.</p>") +
+    '<p class="sub">Blur score: higher = sharper (&lt;160 blurry, &lt;400 soft). ' +
+    "Cut-off % = how much of that edge has ink touching it. " +
+    "Check flagged pages before deleting — a photo touching the edge can look like cut text.</p>";
+  $$("#tmBody [data-go]").forEach(b => b.onclick = () => {
+    closeToolModal(); selectRels([b.dataset.go]);
+  });
+  const flagged = [...new Set([...S.blurRels, ...S.cutRels])];
+  if (flagged.length) {
+    $("#tmFoot").innerHTML =
+      '<button class="btn" id="tmSelFlagged">Select ' + flagged.length +
+      ' flagged pages</button>';
+    $("#tmSelFlagged").onclick = () => { selectRels(flagged); closeToolModal(); };
+  }
+}
+async function runReport() {
+  if (!S.path || S.building) return;
+  const n = S.plan.length;
+  if (!confirm("One-click report?\n\nBuild all " + n + " PDF(s) for this day" +
+      (S.pdf && dirty() ? " (the open PDF keeps your reorder/edits)"
+        : " — important news on top, strongest context first") +
+      " and write a summary into OutputPDF.")) return;
+  S.building = true; S.reporting = true;
+  $("#roSave").textContent = "⚡ Report…";
+  $("#sidePrimary").textContent = "⚡ Report…";
+  updateBar();
+  const r = await api("pdf_report_all", { path: S.path,
+    current: (S.pdf && dirty()) ? { name: S.pdf,
+                       order: S.items.map(i => i.rel),
+                       edits: S.edits } : null }, 60000);
+  if (!r.ok) {
+    S.building = false; S.reporting = false;
+    $("#roSave").textContent = "💾 Save PDF";
+    $("#sidePrimary").textContent = "💾 Save PDF";
+    toast(r.error || "Could not start report", "error", 4500);
+    updateBar();
+  } else toast("⚡ Building " + r.pdfs + " PDFs (" + r.pages + " pages)…", "ok", 3000);
+}
+/* ---- edit a built PDF ---- */
+const EP = { name: "", pages: [], pdfs: [] };
+async function runEditPdf() {
+  if (!S.path) return;
+  openToolModal("Edit PDF", '<p class="sub">Loading built PDFs…</p>');
+  const r = await api("pdf_pdf_list", { path: S.path }, 60000);
+  if (!r.ok) { $("#tmBody").innerHTML = "<p>" + esc(r.error || "Failed") + "</p>"; return; }
+  EP.pdfs = r.pdfs;
+  if (!EP.pdfs.length) {
+    $("#tmBody").innerHTML = "<p>No built PDFs in OutputPDF yet — " +
+      "Save PDF or ⚡ Report first, then edit it here.</p>";
+    return;
+  }
+  EP.name = (S.pdf && EP.pdfs.some(x => x.name === S.pdf)) ? S.pdf : EP.pdfs[0].name;
+  await epLoadPages();
+}
+async function epLoadPages() {
+  const r = await api("pdf_pdf_pages", { path: S.path, name: EP.name }, 60000);
+  if (!r.ok) { $("#tmBody").innerHTML = "<p>" + esc(r.error || "Failed") + "</p>"; return; }
+  EP.pages = r.pages.map((pg, i) => ({ doc: EP.name, src: i, rotate: 0,
+                                       label: "Page " + pg.page }));
+  epRender();
+}
+function epRender() {
+  const opts = EP.pdfs.map(x =>
+    '<option value="' + esc(x.name) + '"' + (x.name === EP.name ? " selected" : "") +
+    ">" + esc(x.name) + (x.pages ? " (" + x.pages + "p)" : "") + "</option>").join("");
+  $("#tmBody").innerHTML =
+    '<div class="tm-row"><span>PDF</span><select id="epDoc" class="grow">' + opts +
+    '</select></div>' +
+    '<p class="sub">' + EP.pages.length + ' page(s) in output order. ' +
+    "Reorder, delete, duplicate, rotate, or merge pages from another PDF.</p>" +
+    EP.pages.map((pg, i) =>
+      '<div class="tm-row"><b>' + (i + 1) + '.</b><span class="grow">' +
+      esc(pg.label) + (pg.doc !== EP.name ? ' <span class="sub">from ' +
+        esc(shortName(pg.doc)) + "</span>" : "") +
+      (pg.rotate ? ' <span class="tm-tag possible">⟳ ' + pg.rotate + "°</span>" : "") +
+      '</span>' +
+      '<button class="btn small" data-ep="up" data-i="' + i + '" title="Move up">▲</button>' +
+      '<button class="btn small" data-ep="down" data-i="' + i + '" title="Move down">▼</button>' +
+      '<button class="btn small" data-ep="rot" data-i="' + i + '" title="Rotate 90°">⟳</button>' +
+      '<button class="btn small" data-ep="dup" data-i="' + i + '" title="Duplicate page">⧉</button>' +
+      '<button class="btn small" data-ep="del" data-i="' + i + '" title="Delete page" style="color:#c00">🗑</button></div>'
+    ).join("") +
+    '<div class="tm-row"><span>Merge</span><select id="epMerge" class="grow">' + opts +
+    '</select><button class="btn small" id="epMergeBtn">＋ Add its pages</button></div>';
+  $("#epDoc").onchange = async e => { EP.name = e.target.value; await epLoadPages(); };
+  $("#epMergeBtn").onclick = async () => {
+    const doc = $("#epMerge").value;
+    const r = await api("pdf_pdf_pages", { path: S.path, name: doc }, 60000);
+    if (!r.ok) { toast(r.error || "Merge failed", "error", 4000); return; }
+    r.pages.forEach((pg, i) => EP.pages.push(
+      { doc, src: i, rotate: 0, label: "Page " + pg.page }));
+    epRender();
+  };
+  $$("#tmBody [data-ep]").forEach(b => b.onclick = () => {
+    const i = +b.dataset.i, a = b.dataset.ep, pg = EP.pages[i];
+    if (a === "up" && i > 0) [EP.pages[i - 1], EP.pages[i]] = [EP.pages[i], EP.pages[i - 1]];
+    else if (a === "down" && i < EP.pages.length - 1)
+      [EP.pages[i + 1], EP.pages[i]] = [EP.pages[i], EP.pages[i + 1]];
+    else if (a === "rot") pg.rotate = (pg.rotate + 90) % 360;
+    else if (a === "dup") EP.pages.splice(i + 1, 0, { ...pg });
+    else if (a === "del") {
+      if (EP.pages.length <= 1) { toast("Keep at least one page", "warn", 2500); return; }
+      EP.pages.splice(i, 1);
+    }
+    epRender();
+  });
+  $("#tmFoot").innerHTML =
+    '<button class="btn pri" id="epSaveCopy">💾 Save as edited copy</button>' +
+    '<button class="btn" id="epOverwrite">Overwrite original</button>' +
+    '<span class="sub">Overwrite keeps a .bak backup.</span>';
+  const save = async mode => {
+    if (mode === "overwrite" && !confirm("Overwrite " + EP.name +
+        "?\n\nA .bak backup is kept in OutputPDF.")) return;
+    const r = await api("pdf_pdf_edit", { path: S.path, name: EP.name,
+      pages: EP.pages.map(pg => ({ doc: pg.doc, src: pg.src, rotate: pg.rotate })),
+      mode }, 120000);
+    if (!r.ok) { toast(r.error || "Edit failed", "error", 5000); return; }
+    toast("✎ Saved " + r.name + " — " + r.pages + " page(s)" +
+      (r.backup ? " · backup " + r.backup : ""), "ok", 4500);
+    closeToolModal(); loadDays();
+  };
+  $("#epSaveCopy").onclick = () => save("copy");
+  $("#epOverwrite").onclick = () => save("overwrite");
+}
+$("#roDup").onclick = runDuplicates;
+$("#roQuality").onclick = runQuality;
+$("#roReport").onclick = runReport;
+$("#roEditPdf").onclick = runEditPdf;
+
+
 async function savePdf() {
   if (!S.pdf || S.building) return;
   S.building = true;
@@ -3322,6 +4460,10 @@ $("#roZoom").onchange = () => { S.zoom = +$("#roZoom").value; persistUI(); apply
 /* keyboard shortcuts: never fire while typing, never hijack Ctrl+T etc. */
 document.addEventListener("keydown", e => {
   if (LB.open) return;  // lightbox has its own keys
+  if ($("#toolModal").classList.contains("open")) {
+    if (e.key === "Escape") closeToolModal();
+    return;
+  }
   if (S.tab !== "order" || S.dragging || S.marquee) return;
   const ae = document.activeElement;
   const inField = ae && (/INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable);
@@ -3781,6 +4923,40 @@ def _mcp_call(name, a):
                                        "name": e["name"],
                                        "timeout_secs": a.get("timeout_secs")}))
         return {"ok": all(r.get("ok") for r in results), "results": results}
+    if name == "sort_by_importance":
+        return TOOL.api_importance(a)
+    if name == "find_duplicates":
+        return TOOL.api_duplicates(a)
+    if name == "quality_scan":
+        return TOOL.api_quality_scan(a)
+    if name == "one_click_report":
+        since = TOOL.api_progress({"since": 0})["next"]
+        r = TOOL.api_report_all(a)
+        if not r.get("ok") or a.get("wait") is False:
+            return r
+        deadline = time.time() + min(int(a.get("timeout_secs") or 1800), 7200)
+        while time.time() < deadline:
+            pr = TOOL.api_progress({"since": since})
+            for ev in pr["events"]:
+                if ev.get("ev") == "report_done":
+                    return {"ok": bool(ev.get("ok")), "built": ev.get("built"),
+                            "total": ev.get("total"), "pages": ev.get("pages"),
+                            "secs": ev.get("secs"), "output_dir": ev.get("out"),
+                            "summary": ev.get("summary"),
+                            "results": ev.get("results"),
+                            "duplicates": ev.get("duplicates"),
+                            "blurry": ev.get("blurry"),
+                            "cutoff": ev.get("cutoff"),
+                            "message": ev.get("msg")}
+            time.sleep(0.25)
+        return {"ok": False, "error": "Report still running after timeout; "
+                "check build_status."}
+    if name == "list_output_pdfs":
+        return TOOL.api_pdf_list(a)
+    if name == "pdf_pages":
+        return TOOL.api_pdf_pages(a)
+    if name == "edit_pdf":
+        return TOOL.api_pdf_edit(a)
     if name == "build_status":
         return TOOL.api_progress({"since": a.get("since") or 0})
     if name == "clear_dashboard":
@@ -3844,6 +5020,35 @@ def _mcp_tools():
              "timeout_secs": {"type": "integer"}}, ["path", "name"])),
         t("build_all_pdfs", "Build every PDF in a day folder, default order.",
           s({**path, "timeout_secs": {"type": "integer"}}, ["path"])),
+        t("sort_by_importance", "Importance order for one PDF: important "
+          "news top, strongest context first (edotco/GP/Beximco/ASK/"
+          "United). Returns order+scores for build_pdf (not saved).",
+          s({**path, **name}, ["path", "name"])),
+        t("find_duplicates", "Exact + near duplicate images in one PDF "
+          "(name) or the whole day. Groups list keep + extras; delete "
+          "extras with delete_images.",
+          s({**path, **name}, ["path"])),
+        t("quality_scan", "Blur score/level + cut-off headline detection "
+          "per image, worst first. One PDF (name) or the whole day.",
+          s({**path, **name}, ["path"])),
+        t("one_click_report", "Build every PDF for the day in one go + "
+          "write a summary report (duplicates/blur/cut-off counts) into "
+          "OutputPDF. Waits unless wait=false.",
+          s({**path, "current": {"type": "object"},
+             "wait": {"type": "boolean"},
+             "timeout_secs": {"type": "integer"}}, ["path"])),
+        t("list_output_pdfs", "Built PDFs in OutputPDF with page counts.",
+          s(path, ["path"])),
+        t("pdf_pages", "Pages of a built PDF (size + rotation).",
+          s({**path, **name}, ["path", "name"])),
+        t("edit_pdf", "Edit a built PDF: pages=[{doc?,src(0-based),"
+          "rotate?}] in output order — reorder/delete/duplicate/rotate/"
+          "merge (doc = another OutputPDF file). mode=copy (default) or "
+          "overwrite (keeps a .bak backup).",
+          s({**path, **name,
+             "pages": {"type": "array", "items": {"type": "object"}},
+             "mode": {"type": "string"},
+             "out_name": {"type": "string"}}, ["path", "name", "pages"])),
         t("build_status", "Progress events / whether a build is running.",
           s({"since": {"type": "integer"}})),
         t("clear_dashboard", "Clear saved dashboard/UI state. Deletes no files.",
