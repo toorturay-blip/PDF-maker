@@ -168,7 +168,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -1959,7 +1959,7 @@ html,body{overflow-x:hidden}
 #lbHint{color:#98989f;font-size:12.5px;line-height:1.45}
 @media (max-width:760px){#lbPanel{width:196px}}
 
-/* ---- v1.3.2: responsive fit for every screen / small window ----
+/* ---- v1.3.3: responsive fit for every screen / small window ----
    Top toolbar wraps into tidy rows instead of clipping (was
    flex-wrap:nowrap + overflow:hidden, so controls vanished on
    small dashboards). Sidebar becomes an icon rail under 900px
@@ -2060,7 +2060,7 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.3.2</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.3.3</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -2607,6 +2607,7 @@ function buildPages() {
           <button class="btn" data-a="up" title="Move up (↑)">▲</button>
           <button class="btn" data-a="down" title="Move down (↓)">▼</button>
           <button class="btn" data-a="bottom" title="Send to bottom (B)">⤓</button>
+          <button class="btn" data-a="delete" title="Delete image (Del)" style="color:#c00">🗑</button>
           <input class="pg-send" type="number" min="1" placeholder="→ #" title="Send this page to position… (Enter)">
         </span>
       </div>
@@ -2861,6 +2862,18 @@ function select(i, ev) {
   } else { S.selSet = new Set([i]); S.sel = i; S.anchor = i; }
   syncDom();
 }
+async function deleteIndices(idx){
+  idx=[...new Set(idx)].filter(i=>S.items[i]).sort((a,b)=>a-b); if(!idx.length)return;
+  const names=idx.map(i=>S.items[i].file).join("\n");
+  if(!confirm("Delete "+idx.length+" image(s)?\n\n"+names+"\n\nMoves to PDF Maker trash (Ctrl+Z undo), leaves this PDF."))return;
+  const done=[];
+  for(const i of [...idx].reverse()){const it=S.items[i];const r=await api("pdf_delete_image",{path:S.path,rel:it.rel});
+    if(!r.ok){toast(r.error||"Delete failed","warn",3000);continue;}
+    done.push({type:"delete",item:it,idx:i,token:r.token});delete S.edits[it.rel];S.items.splice(i,1);
+    const pg=pageEls.get(it.rel);if(pg)pg.remove();pageEls.delete(it.rel);
+    S.plan.forEach(pl=>{pl.images=pl.images.filter(x=>x.rel!==it.rel);});}
+  if(done.length){S.undo.push(...done.reverse());S.redo=[];S.sel=Math.min(idx[0],S.items.length-1);S.selSet=new Set(S.sel>=0?[S.sel]:[]);syncDom();updateBar();toast("Deleted "+done.length+" — Ctrl+Z to undo","ok",3500);}
+}
 function wirePage(pg, it) {
   pg.addEventListener("click", ev => {
     if (pg.dataset.justDragged) { delete pg.dataset.justDragged; return; }
@@ -2881,6 +2894,7 @@ function wirePage(pg, it) {
     else if (b.dataset.a === "bottom") sendSelected(S.items.length - 1, "Sent to bottom");
     else if (b.dataset.a === "up" && i > 0) sendPage(i, i - 1);
     else if (b.dataset.a === "down" && i < S.items.length - 1) sendPage(i, i + 1);
+    else if (b.dataset.a === "delete") deleteIndices(selectedIndices().includes(i)?selectedIndices():[i]);
   });
   const send = $(".pg-send", pg);
   send.addEventListener("keydown", e => {
@@ -3326,6 +3340,7 @@ document.addEventListener("keydown", e => {
   else if (e.key.toLowerCase() === "t") sendSelected(0, "Sent to top");
   else if (e.key.toLowerCase() === "b") sendSelected(S.items.length - 1, "Sent to bottom");
   else if (e.key.toLowerCase() === "g") setMode(S.mode === "list" ? "grid" : "list");
+  else if (e.key === "Delete" || e.key === "Backspace") deleteIndices(idx);
   else handled = false;
   if (handled) e.preventDefault();
 });
@@ -3569,8 +3584,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.3.2 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.3.2")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v1.3.3 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.3.3")}</p>
       <button class="btn small" id="cUpd">Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>

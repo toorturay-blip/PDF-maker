@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.3.2
+# PDF Maker (standalone) — v1.3.3
 
 ## ⬇ Download the Windows app
 
@@ -6,7 +6,7 @@
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
 
-## Fits every screen (v1.3.2)
+## Fits every screen (v1.3.3)
 
 The top toolbar wraps into tidy rows on small windows instead of
 clipping controls, and the sidebar collapses to an icon rail under
