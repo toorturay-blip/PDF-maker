@@ -29,6 +29,15 @@ import urllib.request
 import urllib.error
 import concurrent.futures
 
+# Import Pillow at top level (not lazily inside functions) so PyInstaller
+# bundles PIL._imaging and friends into the onefile EXE. Lazy imports led
+# to "cannot import name '_imaging' from 'PIL'" in the frozen build.
+try:
+    from PIL import Image as _PILImage, ImageOps as _PILImageOps  # noqa: F401
+    import PIL._imaging  # noqa: F401
+except Exception:
+    pass
+
 def _config_dir():
     """Per-user config folder. PDFMAKER_CONFIG_DIR env var overrides (testing)."""
     override = os.environ.get("PDFMAKER_CONFIG_DIR")
@@ -168,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"

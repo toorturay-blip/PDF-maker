@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.4.0
+# PDF Maker (standalone) — v1.4.1
 
 ## ⬇ Download the Windows app
 
