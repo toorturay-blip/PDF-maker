@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,9 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.1.1", "date": "2026-12-31", "items": [
+        "QC pass: proper line icons everywhere (no emoji icons), alignment fixes, duplicate-id bug fixed",
+    ]},
     {"version": "2.1.0", "date": "2026-12-31", "items": [
         "✨ Premium redesign — icon rail + panel sidebar, search on top, light & dark navy themes",
         "🧹 No more 'Failed to remove temporary directory' warning on close/update; old EXEs auto-cleaned",
@@ -3378,7 +3381,7 @@ html,body{overflow-x:hidden}
 #lbPanel input[type=range]{flex:1;accent-color:var(--pri)}
 #lbPanel input[type=number]{width:58px;padding:5px 7px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:#3a3a3c;color:#fff}
 #lbPanel .btn{width:100%;margin-top:8px}
-#lbHint{color:#98989f;font-size:12.5px;line-height:1.45}
+.lbHint{color:#98989f;font-size:12.5px;line-height:1.45}
 @media (max-width:760px){#lbPanel{width:196px}}
 
 /* ---- v1.3.3: responsive fit for every screen / small window ----
@@ -3752,6 +3755,19 @@ body.dark #roBar .grp{background:#121826}
 @media (max-width:1100px){#shell{grid-template-columns:262px minmax(0,1fr)}}
 @media (max-width:820px){#shell{grid-template-columns:56px minmax(0,1fr)}#sidePanel{display:none}#sidebar{padding-left:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* v2.1.1 QC: alignment + line icons */
+.btn,.chip,.fchip,.rail-btn,.seg button,.mode-seg button{display:inline-flex;align-items:center;justify-content:center;gap:7px;vertical-align:middle}
+.btn svg.ic,.chip svg.ic{width:16px;height:16px;flex:none}
+#roBar .grp{align-items:center;min-height:38px}
+#sideFoot .btn,#quickPdf{width:100%;justify-content:center}
+#uiRow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#uiRow .btn,#uiRow input{width:100%;height:36px}
+.pg-head{align-items:center}.pg-act{align-items:center}
+.card h4{display:flex;align-items:center;gap:8px}
+input,select,textarea{vertical-align:middle}
+.pdf-item{align-items:center}
+.switch-row{align-items:center}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
@@ -3960,7 +3976,7 @@ body.dark #roBar .grp{background:#121826}
    <button class="btn small" id="psResetAll">Reset all edits</button>
    <div id="lbCropCtl" style="display:none">
     <h4>Crop</h4>
-    <p id="lbHint">Drag the blue box or its handles. Everything outside is cut from the PDF page.</p>
+    <p class="lbHint">Drag the blue box or its handles. Everything outside is cut from the PDF page.</p>
     <button class="btn small" id="lbCropReset">Reset crop</button>
    </div>
    <div id="lbPadCtl" style="display:none">
@@ -3973,7 +3989,7 @@ body.dark #roBar .grp{background:#121826}
     <button class="btn small" id="lbPadReset">Reset padding</button>
    </div>
    <h4>Apply</h4>
-   <p id="lbHint">Edits apply to the PDF only — your original image file is never changed.</p>
+   <p class="lbHint">Edits apply to the PDF only — your original image file is never changed.</p>
    <button class="btn pri" id="lbApply">Apply edit</button>
    <button class="btn" id="lbCancel">Cancel</button>
    <button class="btn" id="lbRemove" style="display:none">Remove edit</button>
@@ -6808,8 +6824,8 @@ async function openShare(){
     easy to drag in), check it, and press Send yourself.</p>
     <div class="v19-row"><input class="v19-code" id="shPath" readonly>
       <button class="btn small" id="shFolder">Open Output folder</button></div>`;
-  $("#tmFoot").innerHTML = '<button class="btn pri" id="shClose">Done</button>';
-  $("#shClose").onclick = closeToolModal;
+  $("#tmFoot").innerHTML = '<button class="btn pri" id="shDone">Done</button>';
+  $("#shDone").onclick = closeToolModal;
   let cur = null;
   async function loadInfo(){
     const x = await api("pdf_share_info",
@@ -7248,6 +7264,67 @@ setTimeout(async () => {
   else if(k==="split"){ const c=document.querySelector("#splitBtn"); if(c)c.click(); }
 });
 const _ss=$("#sideSearch"); if(_ss) _ss.onclick=openCmd;
+
+/* v2.1.1: replace emoji icons with clean SVG line icons */
+const _ICON_PATHS={
+"💾":'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',
+"⚡":'<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/>',
+"🗑":'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+"🌙":'<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
+"☀️":'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
+"🔊":'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
+"🔇":'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="m16 9 6 6M22 9l-6 6"/>',
+"🔍":'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+"🔄":'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5"/>',
+"📁":'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+"📅":'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+"⭐":'<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z"/>',
+"📌":'<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v8"/>',
+"👁":'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/>',
+"✂️":'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8 20 19M8.5 16 20 5"/>',
+"🏷":'<path d="M3 12V4h8l9 9-8 8-9-9z"/><circle cx="7.5" cy="8.5" r="1.4"/>',
+"🕘":'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+"📋":'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0M9 11h6M9 15h6"/>',
+"📤":'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+"🔌":'<path d="M9 3v6M15 3v6M6 9h12v3a6 6 0 0 1-12 0zM12 18v3"/>',
+"🚀":'<path d="M12 15c5-4 7-9 7-13-4 0-9 2-13 7l-2 6 6-2z"/><circle cx="14" cy="9" r="2"/><path d="M5 15c-2 1-3 4-3 6 2 0 5-1 6-3"/>',
+"🎯":'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+"🖼":'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 3 3 3-3 5 5"/>',
+"🌓":'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
+"💬":'<path d="M4 5h16v11H9l-5 4z"/>',
+"✉️":'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+"☁️":'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 12a3.5 3.5 0 0 0 1 6z"/>',
+"🎓":'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 12 1.5 12 0v-5M22 9v6"/>',
+"🧩":'<path d="M9 4a2 2 0 1 1 4 0h6v6a2 2 0 1 0 0 4v6h-6a2 2 0 1 0-4 0H3v-6a2 2 0 1 0 0-4V4z"/>',
+"🪄":'<path d="m5 19 11-11M15 4l.6 1.8L17.5 6l-1.9.6L15 8.5l-.6-1.9L12.5 6l1.9-.2zM20 10l.4 1.2L21.6 11.6l-1.2.4L20 13.2l-.4-1.2-1.2-.4 1.2-.4z"/>',
+"🖌":'<path d="m14 5 5 5L10 19H5v-5zM12 7l5 5"/>',
+"🧽":'<rect x="4" y="9" width="16" height="10" rx="3"/><path d="M8 13h.01M12 16h.01M16 13h.01"/>',
+"🖍":'<path d="m5 19 1-4L16 5l3 3L9 18zM14 7l3 3"/>',
+"🌫":'<path d="M4 10h13M6 14h14M4 18h11"/>',
+"👋":'<path d="M8 12V6a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-4l-1.6-3A1.6 1.6 0 0 1 4 10.5L6 13"/>'
+};
+function _svgIcon(e){return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(_ICON_PATHS[e]||"")+'</svg>';}
+function deEmoji(root){
+  (root||document).querySelectorAll("button,h4,.side-label,.cmd-item").forEach(el=>{
+    if(el.dataset.deEmojied) return;
+    let changed=false;
+    el.childNodes.forEach(n=>{
+      if(n.nodeType!==3) return;
+      let t=n.textContent;
+      for(const e of Object.keys(_ICON_PATHS)){
+        if(t.includes(e)){ t=t.split(e).join("\u0001"+e+"\u0002"); changed=true; }
+      }
+      if(changed) n.textContent=t;
+    });
+    if(changed){
+      el.innerHTML=el.innerHTML.replace(/\u0001([^\u0002]+)\u0002/g,(m,e)=>_svgIcon(e));
+      el.dataset.deEmojied="1";
+    }
+  });
+}
+deEmoji(document);
+new MutationObserver(()=>deEmoji(document)).observe(document.body,{childList:true,subtree:true});
+
 loadPlan(); loadSettings(false); poll();
   checkUpdates(false);  // auto-update check on startup (background)
   go(ui.last_tab === "set" ? "set" : "order");
