@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -2113,6 +2113,7 @@ class Tool:
                     "rel": rel,
                     "file": os.path.basename(f),
                     "source": os.path.dirname(rel).replace("/", " / "),
+                    "size": os.path.getsize(f) if os.path.isfile(f) else 0,
                 })
         try:
             uniq = []
@@ -2683,11 +2684,15 @@ class Tool:
             state["zoom"] = max(25, min(200, int(ui.get("zoom"))))
         except (TypeError, ValueError):
             pass
-        if ui.get("mode") in ("list", "grid"):
+        if ui.get("mode") in ("list", "grid", "compact"):
             state["mode"] = ui["mode"]
         for k in ("theme", "accent", "pinned", "recent"):
             if isinstance(ui.get(k), str):
                 state[k] = ui[k][:2000]
+        if isinstance(ui.get("session"), str):
+            state["session"] = ui["session"][:300000]
+        if isinstance(ui.get("onboarded"), (int, bool)):
+            state["onboarded"] = 1 if ui["onboarded"] else 0
         for k in ("density", "sound", "rail"):
             if isinstance(ui.get(k), (int, float, bool)):
                 state[k] = ui[k]
@@ -2697,6 +2702,104 @@ class Tool:
                             if isinstance(win.get(k), (int,float))}
         cfg["ui_state"] = state
         return {"ok": save_config(cfg)}
+
+
+    def api_rename_batch(self, a):
+        """Batch rename clipping files in place (same folder, extension
+        kept). Two-phase via temp names so swaps/collisions are safe;
+        a target that already exists outside the batch gets _2, _3..."""
+        pth = (a.get("path") or "").strip().strip('"')
+        renames = a.get("renames") or []
+        if not os.path.isdir(pth) or not isinstance(renames, list) or not renames:
+            return {"ok": False, "error": "Nothing to rename."}
+        jobs, seen_src = [], set()
+        for r in renames[:1000]:
+            if not isinstance(r, dict):
+                continue
+            full = _inside(pth, r.get("rel"))
+            if not full or not os.path.isfile(full):
+                continue
+            if full.lower() in seen_src:
+                continue
+            seen_src.add(full.lower())
+            ext = os.path.splitext(full)[1]
+            stem = re.sub(r'[\\/:*?"<>|]+', " ", str(r.get("new_name") or "")).strip()
+            stem = os.path.splitext(stem)[0].strip().strip(".")
+            if not stem:
+                continue
+            jobs.append((full, stem[:150] + ext))
+        if not jobs:
+            return {"ok": False, "error": "No valid files to rename."}
+        srcs = {f.lower() for f, _ in jobs}
+        taken, finals = set(), []
+        for full, name in jobs:
+            folder = os.path.dirname(full)
+            cand, k = name, 2
+            while True:
+                dest = os.path.join(folder, cand)
+                if dest.lower() not in taken and (dest.lower() in srcs
+                        or not os.path.exists(dest) or dest.lower() == full.lower()):
+                    break
+                cand = f"{os.path.splitext(name)[0]}_{k}{os.path.splitext(name)[1]}"
+                k += 1
+            taken.add(dest.lower())
+            finals.append((full, dest))
+        temps = []
+        try:
+            for i, (full, dest) in enumerate(finals):
+                if full.lower() == dest.lower():
+                    temps.append((full, dest))
+                    continue
+                tmp = os.path.join(os.path.dirname(full),
+                                   f".pdfmaker-rename-{os.getpid()}-{i}.tmp")
+                os.replace(full, tmp)
+                temps.append((tmp, dest))
+            out = []
+            for (full, dest), (tmp, _d) in zip(finals, temps):
+                if tmp != dest:
+                    os.replace(tmp, dest)
+                out.append({"old_rel": _rel(pth, full), "new_rel": _rel(pth, dest),
+                            "file": os.path.basename(dest)})
+        except OSError as e:
+            for tmp, dest in temps:  # best-effort rollback of temp names
+                try:
+                    if os.path.isfile(tmp) and not os.path.exists(dest):
+                        os.replace(tmp, dest)
+                except OSError:
+                    pass
+            return {"ok": False, "error": f"Rename failed: {e}"}
+        return {"ok": True, "renamed": out}
+
+    def api_import_files(self, a):
+        """Save images dropped from Explorer into a folder inside the day
+        folder (base64 per file; the UI sends one file per call)."""
+        pth = (a.get("path") or "").strip().strip('"')
+        if not os.path.isdir(pth):
+            return {"ok": False, "error": "Open a day folder first."}
+        name = os.path.basename(str(a.get("name") or "dropped.jpg"))
+        if not name.lower().endswith(IMAGE_EXTS):
+            return {"ok": False, "error": f"Not an image: {name}"}
+        dest_dir = _inside(pth, a.get("dest_rel") or ".") or pth
+        if dest_dir != pth and not os.path.isdir(dest_dir):
+            dest_dir = pth
+        try:
+            data = base64.b64decode(a.get("data_b64") or "", validate=False)
+        except Exception:
+            return {"ok": False, "error": "Bad image data."}
+        if not data or len(data) > 40 * 1024 * 1024:
+            return {"ok": False, "error": "Image is empty or over 40 MB."}
+        stem, ext = os.path.splitext(name)
+        dest, k = os.path.join(dest_dir, name), 2
+        while os.path.exists(dest):
+            dest = os.path.join(dest_dir, f"{stem}_{k}{ext}")
+            k += 1
+        try:
+            with open(dest, "wb") as fh:
+                fh.write(data)
+        except OSError as e:
+            return {"ok": False, "error": f"Could not save {name}: {e}"}
+        return {"ok": True, "rel": _rel(pth, dest), "file": os.path.basename(dest),
+                "size": len(data)}
 
     def api_open(self, a):
         return reveal(a.get("path"))
@@ -3234,7 +3337,7 @@ body.rail #uiRow,body.rail #densityRow{display:none}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.7.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.8.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -5521,12 +5624,353 @@ $("#cmYes").onclick = async () => {
   document.body.innerHTML = "<div style='padding:48px;font-family:-apple-system,Segoe UI,sans-serif'><h2>PDF Maker closed.</h2><p>You can close this window.</p></div>";
 };
 $("#quitBtn").onclick = () => showCloseConfirm();
+
+/* ---- v1.8 UI pack: batch rename, filter chips, compare, history,
+   session restore, Explorer drop, context menu, editor zoom/fit,
+   compact list, search+, stats bar, update badge, onboarding ---- */
+(function(){
+const css=document.createElement("style");css.textContent=`
+#v18Bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--border);flex:none}
+.fchip{border:1px solid var(--border);background:var(--card);color:var(--text);padding:4px 11px;border-radius:980px;cursor:pointer;font-size:12.5px;transition:background .12s,transform .12s}
+.fchip:hover{transform:translateY(-1px)} .fchip.on{background:var(--pri);color:#fff;border-color:transparent;font-weight:650}
+#statsBar{margin-left:auto;font-size:12.5px;color:var(--sub);white-space:nowrap;font-variant-numeric:tabular-nums}
+#statsBar b{color:var(--text)}
+.pg.fhide{display:none!important}
+#roPages.mode-compact{display:flex;flex-direction:column;gap:8px;max-width:980px}
+.mode-compact .pg{display:flex;align-items:stretch;width:100%;contain-intrinsic-size:auto 92px}
+.mode-compact .pg-head{flex:1;min-width:0}
+.mode-compact .pg-imgwrap{width:150px;flex:none;min-height:84px;aspect-ratio:auto}
+.mode-compact .pg-img{height:100%;object-fit:cover;object-position:top}
+#ctxMenu{position:fixed;z-index:120;min-width:210px;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.25);padding:5px;display:none}
+#ctxMenu.show{display:block;animation:tin .15s ease}
+#ctxMenu button{display:flex;width:100%;gap:8px;align-items:center;border:0;background:transparent;color:var(--text);padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13.5px;text-align:left}
+#ctxMenu button:hover{background:var(--chip)} #ctxMenu .sep{height:1px;background:var(--border);margin:4px 2px}
+#dropVeil{position:fixed;inset:14px;z-index:130;border:3px dashed var(--pri);border-radius:22px;background:rgba(0,113,227,.10);display:none;place-items:center;font-size:22px;font-weight:700;color:var(--pri);pointer-events:none}
+#dropVeil.show{display:grid}
+#histPanel{position:fixed;top:0;right:0;bottom:0;width:min(330px,88vw);z-index:115;background:var(--card);border-left:1px solid var(--border);box-shadow:-14px 0 40px rgba(0,0,0,.18);transform:translateX(105%);transition:transform .25s cubic-bezier(.2,.9,.3,1);display:flex;flex-direction:column}
+#histPanel.show{transform:none}
+#histPanel h3{margin:0;padding:16px 16px 8px;font-size:16px}
+#histList{flex:1;overflow-y:auto;padding:4px 12px 16px}
+.hist-row{display:flex;gap:8px;align-items:center;padding:8px 9px;border-radius:10px;font-size:13px}
+.hist-row:hover{background:var(--chip)} .hist-row .t{color:var(--sub);font-size:11.5px;margin-left:auto;white-space:nowrap}
+.hist-row.cur{outline:1.5px solid var(--pri)}
+#updBadge{display:none;background:#ff3b30;color:#fff;font-size:11px;font-weight:700;border-radius:980px;padding:2px 8px;cursor:pointer;animation:updPulse 1.8s ease-in-out infinite}
+#updBadge.show{display:inline-block}
+#tourVeil{position:fixed;inset:0;z-index:140;background:rgba(0,0,0,.45);display:none}
+#tourVeil.show{display:block}
+#tourCard{position:fixed;z-index:141;width:min(340px,90vw);background:var(--card);color:var(--text);border-radius:18px;box-shadow:0 22px 60px rgba(0,0,0,.35);padding:20px;transition:left .3s ease,top .3s ease}
+#tourCard h3{margin:0 0 6px;font-size:17px} #tourCard p{margin:0;color:var(--sub);font-size:13.5px;line-height:1.45}
+.tour-hl{outline:3px solid var(--pri)!important;outline-offset:3px;border-radius:12px;position:relative;z-index:139}
+#lbCompare{position:absolute;inset:0;display:none;overflow:hidden;background:#111}
+#lbCompare.show{display:block}
+#lbCompare img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#lbCmpAfter{clip-path:inset(0 0 0 50%)}
+#lbCmpLine{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#fff;box-shadow:0 0 8px rgba(0,0,0,.6)}
+#lbCmpTagB,#lbCmpTagA{position:absolute;top:10px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:700;padding:3px 10px;border-radius:980px}
+#lbCmpTagB{left:10px}#lbCmpTagA{right:10px}
+@media (prefers-reduced-motion:reduce){#histPanel,#tourCard{transition:none}}
+`;document.head.appendChild(css);
+
+/* ---------- toolbar row: chips + actions + stats ---------- */
+const bar=document.createElement("div");bar.id="v18Bar";
+bar.innerHTML=`
+ <button class="fchip on" data-f="all">All</button>
+ <button class="fchip" data-f="blur">🌫 Blurry</button>
+ <button class="fchip" data-f="dup">⧉ Duplicate</button>
+ <button class="fchip" data-f="cut">✂ Cut-off</button>
+ <button class="fchip" data-f="edited">✎ Edited</button>
+ <button class="fchip" data-f="sel">✓ Selected</button>
+ <span class="sep" style="width:1px;align-self:stretch;background:var(--border)"></span>
+ <button class="btn small" id="v18Rename" title="Batch rename selected (or all) clips with a pattern">🏷 Rename</button>
+ <button class="btn small" id="v18Hist" title="History — recent actions, undo list">🕘 History</button>
+ <button class="btn small" id="v18Tour" title="Replay the quick tour">🎓 Tour</button>
+ <span id="statsBar"></span>`;
+$("#roBar").after(bar);
+
+/* ---------- history ---------- */
+const HIST=[];let histPtr=-1;
+function logHist(label){HIST.splice(histPtr+1);HIST.push({label,at:new Date()});if(HIST.length>80)HIST.shift();histPtr=HIST.length-1;drawHist();}
+function drawHist(){const el=$("#histList");if(!el)return;
+ el.innerHTML=HIST.length?HIST.map((h,i)=>`<div class="hist-row${i===histPtr?" cur":""}"><span>${i===histPtr?"●":"○"}</span><span>${esc(h.label)}</span><span class="t">${h.at.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</span></div>`).reverse().join("")
+ :'<p class="sub" style="padding:8px">No actions yet — reorder, edit or delete a page.</p>';}
+const hist=document.createElement("div");hist.id="histPanel";
+hist.innerHTML=`<h3>🕘 History</h3><div style="display:flex;gap:6px;padding:0 16px 8px">
+ <button class="btn small" id="histUndo">↩ Undo</button><button class="btn small" id="histRedo">↪ Redo</button>
+ <button class="btn small" id="histClose" style="margin-left:auto">✕</button></div><div id="histList"></div>`;
+document.body.appendChild(hist);
+$("#v18Hist").onclick=()=>{drawHist();hist.classList.toggle("show");};
+$("#histClose").onclick=()=>hist.classList.remove("show");
+$("#histUndo").onclick=()=>undo();$("#histRedo").onclick=()=>redo();
+const _commit=commit;commit=function(n,o){const r=_commit(n,o);if(r)logHist("Reorder pages");return r;};
+const _undo=undo;undo=function(){if(S.undo.length){histPtr=Math.max(-1,histPtr-1);} _undo();drawHist();};
+const _redo=redo;redo=function(){if(S.redo.length){histPtr=Math.min(HIST.length-1,histPtr+1);} _redo();drawHist();};
+const _del=deleteIndices;deleteIndices=async function(idx){const n=idx.length;await _del(idx);logHist("Delete "+n+" image(s)");};
+const _applyEdit=applyEditState;applyEditState=function(rel,ed){_applyEdit(rel,ed);};
+
+/* ---------- filter chips ---------- */
+let curFilter="all",scannedFor="";
+async function ensureScan(){const key=S.path+"|"+S.pdf;if(scannedFor===key)return;scannedFor=key;
+ toast("Scanning quality + duplicates…","",1800);
+ const [q,d]=await Promise.all([api("pdf_quality_scan",{path:S.path,name:S.pdf},180000),
+                                api("pdf_duplicates",{path:S.path,name:S.pdf},180000)]);
+ if(q.ok){S.blurRels=new Set(q.items.filter(x=>x.blur_level==="blurry").map(x=>x.rel));
+  S.cutRels=new Set(q.items.filter(x=>x.cutoff&&x.cutoff.level==="likely").map(x=>x.rel));}
+ if(d.ok){S.dupRels=new Set();(d.groups||[]).forEach(g=>g.extras.forEach(rel=>S.dupRels.add(rel)));}
+ syncDom();applyFilter();}
+function applyFilter(){let shown=0;
+ S.items.forEach((it,i)=>{const pg=pageEls.get(it.rel);if(!pg)return;
+  const ok=curFilter==="all"||(curFilter==="blur"&&S.blurRels.has(it.rel))||
+   (curFilter==="dup"&&S.dupRels.has(it.rel))||(curFilter==="cut"&&S.cutRels.has(it.rel))||
+   (curFilter==="edited"&&!!S.edits[it.rel])||(curFilter==="sel"&&S.selSet.has(i));
+  pg.classList.toggle("fhide",!ok);if(ok)shown++;});
+ if(curFilter!=="all")toast(shown+" page(s) shown — "+curFilter,shown?"ok":"warn",1600);
+ updateStats();}
+$$("#v18Bar .fchip").forEach(b=>b.onclick=async()=>{
+ $$("#v18Bar .fchip").forEach(x=>x.classList.toggle("on",x===b));curFilter=b.dataset.f;
+ if(["blur","dup","cut"].includes(curFilter)&&S.pdf)await ensureScan();else applyFilter();});
+
+/* ---------- stats bar ---------- */
+const fmtMB=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.round(b/1024)+" KB";
+function updateStats(){const el=$("#statsBar");if(!el)return;
+ const dayClips=S.plan.reduce((a,p)=>a+p.images.length,0);
+ const size=S.items.reduce((a,i)=>a+(i.size||0),0);
+ const selSize=selectedIndices().reduce((a,i)=>a+((S.items[i]||{}).size||0),0);
+ el.innerHTML=S.pdf?`<b>${S.items.length}</b> clips · ${fmtMB(size)} · PDF est. <b>~${fmtMB(size*0.8)}</b>`+
+  (S.selSet.size>1?` · sel ${S.selSet.size} (${fmtMB(selSize)})`:"")+` · day ${dayClips} clips / ${S.plan.length} PDFs`:"";}
+const _updateBar=updateBar;updateBar=function(){_updateBar();updateStats();};
+const _buildPages=buildPages;buildPages=function(){_buildPages();applyFilterQuiet();updateStats();};
+function applyFilterQuiet(){if(curFilter==="all")return;
+ S.items.forEach((it,i)=>{const pg=pageEls.get(it.rel);if(!pg)return;
+  const ok=(curFilter==="blur"&&S.blurRels.has(it.rel))||(curFilter==="dup"&&S.dupRels.has(it.rel))||
+   (curFilter==="cut"&&S.cutRels.has(it.rel))||(curFilter==="edited"&&!!S.edits[it.rel])||
+   (curFilter==="sel"&&S.selSet.has(i));pg.classList.toggle("fhide",!ok);});}
+
+/* ---------- compact list mode (grid/list toggle+) ---------- */
+const seg=$("#roMode");
+if(seg&&!seg.querySelector('[data-m="compact"]')){
+ const b=document.createElement("button");b.dataset.m="compact";b.textContent="☰ Compact";b.title="Compact list";
+ seg.appendChild(b);b.onclick=()=>setMode("compact");}
+const _setMode=setMode;setMode=function(m){if(m===S.mode)return;S.mode=m;persistUI();applyMode();
+ const sel=S.items[S.sel];if(sel){const el=pageEls.get(sel.rel);if(el)el.scrollIntoView({block:"center"});}};
+const _applyMode2=applyMode;applyMode=function(){_applyMode2();
+ $$("#roMode button").forEach(b=>b.classList.toggle("on",b.dataset.m===S.mode));};
+
+/* ---------- search+: multi-token filename + paper/source ---------- */
+const searchEl=$("#roSearch");
+searchEl.placeholder="Search filename / paper… ( / )";
+searchEl.addEventListener("input",()=>{
+ const toks=searchEl.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ if(toks.length<2)return;let n=0;
+ S.items.forEach((it,i)=>{const hay=(it.file+" "+it.source+" "+it.rel).toLowerCase();
+  const hit=toks.every(t=>hay.includes(t));const pg=pageEls.get(it.rel);
+  if(pg)pg.classList.toggle("match",hit);if(hit)n++;});
+ $("#roSearchInfo").textContent=n+" match"+(n===1?"":"es");});
+
+/* ---------- batch rename ---------- */
+function renameTargets(){const idx=selectedIndices();
+ return (idx.length>1?idx:S.items.map((_,i)=>i)).map(i=>S.items[i]);}
+function patternName(pat,it,i,total){const paper=(it.source.split("/").pop()||"").trim();
+ const date=(S.path.split(/[\\/]/).filter(Boolean).pop()||"");
+ return pat.replace(/\{paper\}/gi,paper).replace(/\{page\}/gi,String(i+1).padStart(2,"0"))
+  .replace(/\{n\}/gi,String(i+1)).replace(/\{date\}/gi,date)
+  .replace(/\{name\}/gi,it.file.replace(/\.[^.]+$/,""))
+  .replace(/\{pdf\}/gi,shortName(S.pdf||"")).trim();}
+$("#v18Rename").onclick=()=>{
+ if(!S.items.length){toast("Open a PDF first","warn",1800);return;}
+ const targets=renameTargets();
+ openToolModal("🏷 Batch rename — "+targets.length+" clip(s)",
+  `<p class="sub">Pattern tokens: <b>{paper}</b> <b>{page}</b> (01, 02…) <b>{n}</b> <b>{date}</b> <b>{name}</b> <b>{pdf}</b>. Extension is kept. Files are renamed on disk.</p>
+   <div class="tm-row"><input id="rnPat" class="grow" value="{paper}, Page-{page}, Date-{date}" style="flex:1;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"></div>
+   <div id="rnPrev" style="max-height:38vh;overflow:auto;font-size:13px"></div>`,
+  `<button class="btn" id="rnCancel">Cancel</button><button class="btn pri" id="rnGo">Rename ${targets.length} file(s)</button>`);
+ const prev=()=>{const pat=$("#rnPat").value;
+  $("#rnPrev").innerHTML=targets.slice(0,30).map((it,i)=>
+   `<div class="hist-row"><span style="opacity:.65">${esc(it.file)}</span><span>→</span><b>${esc(patternName(pat,it,i,targets.length))}</b></div>`).join("")+
+   (targets.length>30?`<p class="sub">…and ${targets.length-30} more</p>`:"");};
+ $("#rnPat").oninput=prev;prev();
+ $("#rnCancel").onclick=closeToolModal;
+ $("#rnGo").onclick=async()=>{const pat=$("#rnPat").value.trim();if(!pat)return;
+  const renames=targets.map((it,i)=>({rel:it.rel,new_name:patternName(pat,it,i,targets.length)}));
+  const r=await api("pdf_rename_batch",{path:S.path,renames},120000);
+  if(!r.ok){toast(r.error||"Rename failed","error",4000);return;}
+  const map=new Map(r.renamed.map(x=>[x.old_rel,x]));
+  const fix=it=>{const m=map.get(it.rel);if(m){it.rel=m.new_rel;it.file=m.file;}};
+  S.items.forEach(fix);S.plan.forEach(p=>p.images.forEach(fix));
+  const newEdits={};Object.entries(S.edits).forEach(([k,v])=>newEdits[(map.get(k)||{}).new_rel||k]=v);S.edits=newEdits;
+  S.loaded=S.items.map(i=>i.rel).join("\n");closeToolModal();buildPages();updateBar();
+  logHist("Batch rename "+r.renamed.length+" file(s)");
+  toast("Renamed "+r.renamed.length+" file(s) ✓","ok",3000);};};
+
+/* ---------- right-click context menu ---------- */
+const ctx=document.createElement("div");ctx.id="ctxMenu";document.body.appendChild(ctx);
+function hideCtx(){ctx.classList.remove("show");}
+document.addEventListener("click",e=>{if(!ctx.contains(e.target))hideCtx();});
+document.addEventListener("contextmenu",e=>{
+ const pg=e.target.closest&&e.target.closest(".pg");if(!pg)return;
+ e.preventDefault();const i=idxOfRel(pg.dataset.rel);if(i<0)return;
+ if(!S.selSet.has(i))select(i);
+ const it=S.items[i];
+ ctx.innerHTML=`
+  <button data-a="open">👁 Open / edit — page ${i+1}</button>
+  <button data-a="top">⤒ Send to top</button><button data-a="bottom">⤓ Send to bottom</button>
+  <button data-a="up">▲ Move up</button><button data-a="down">▼ Move down</button><div class="sep"></div>
+  <button data-a="rename">🏷 Batch rename…</button>
+  <button data-a="copy">📋 Copy filename</button>
+  <button data-a="hist">🕘 History</button><div class="sep"></div>
+  <button data-a="del" style="color:#c00">🗑 Delete image</button>`;
+ ctx.style.left=Math.min(innerWidth-230,e.clientX)+"px";
+ ctx.style.top=Math.min(innerHeight-340,e.clientY)+"px";ctx.classList.add("show");
+ ctx.querySelectorAll("button").forEach(b=>b.onclick=()=>{hideCtx();const a=b.dataset.a;
+  if(a==="open")openLightbox(i);else if(a==="top")sendSelected(0,"Sent to top");
+  else if(a==="bottom")sendSelected(S.items.length-1,"Sent to bottom");
+  else if(a==="up"&&i>0)sendPage(i,i-1);else if(a==="down"&&i<S.items.length-1)sendPage(i,i+1);
+  else if(a==="rename")$("#v18Rename").click();
+  else if(a==="copy"){navigator.clipboard&&navigator.clipboard.writeText(it.file);toast("Filename copied","ok",1500);}
+  else if(a==="hist")$("#v18Hist").click();
+  else if(a==="del")deleteIndices(selectedIndices());});});
+
+/* ---------- drag from Explorer ---------- */
+const veil=document.createElement("div");veil.id="dropVeil";
+veil.textContent="📥 Drop images to add them here";document.body.appendChild(veil);
+let dragDepth=0;
+addEventListener("dragenter",e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes("Files")){dragDepth++;veil.classList.add("show");}});
+addEventListener("dragleave",()=>{if(--dragDepth<=0){dragDepth=0;veil.classList.remove("show");}});
+addEventListener("dragover",e=>e.preventDefault());
+addEventListener("drop",async e=>{e.preventDefault();dragDepth=0;veil.classList.remove("show");
+ const files=[...(e.dataTransfer?e.dataTransfer.files:[])].filter(f=>/\.(jpe?g|png)$/i.test(f.name));
+ if(!files.length)return;
+ if(!S.path){toast("Open a day folder first","warn",2500);return;}
+ const destRel=S.items.length?(S.items[0].rel.split("/").slice(0,-1).join("/")||"."):".";
+ let added=0;
+ for(const f of files){toast("Adding "+f.name+"…","",1500);
+  const buf=await f.arrayBuffer();let bin="";const bytes=new Uint8Array(buf);
+  for(let k=0;k<bytes.length;k+=32768)bin+=String.fromCharCode(...bytes.subarray(k,k+32768));
+  const r=await api("pdf_import_files",{path:S.path,dest_rel:destRel,name:f.name,data_b64:btoa(bin)},120000);
+  if(r.ok)added++;else toast(r.error||("Could not add "+f.name),"error",4000);}
+ if(added){logHist("Import "+added+" dropped image(s)");S.planPath="";
+  const keepPdf=S.pdf,keepOrder=S.items.map(i=>i.rel);
+  await loadPlan();
+  if(S.pdf===keepPdf){const byRel=new Map(S.items.map(i=>[i.rel,i]));
+   const ordered=keepOrder.map(r=>byRel.get(r)).filter(Boolean);
+   S.items.filter(i=>!keepOrder.includes(i.rel)).forEach(i=>ordered.push(i));
+   S.items=ordered;buildPages();updateBar();}
+  toast("Added "+added+" image(s) ✓","ok",3000);}});
+
+/* ---------- editor: zoom slider, fit modes, compare ---------- */
+const lbPanel=$("#lbPanel");
+if(lbPanel){const box=document.createElement("div");
+ box.innerHTML=`<h4>Zoom &amp; compare</h4>
+  <label>Zoom <input type="range" id="lbZoom" min="25" max="300" value="100"><span id="lbZoomV">100%</span></label>
+  <div class="ps-grid" style="grid-template-columns:repeat(4,1fr)">
+   <button class="btn small" data-fit="fit">Fit</button>
+   <button class="btn small" data-fit="width">Width</button>
+   <button class="btn small" data-fit="100">100%</button>
+   <button class="btn small" data-fit="200">200%</button></div>
+  <button class="btn small" id="lbCmpBtn" style="width:100%">◐ Compare before / after</button>
+  <label id="lbCmpRow" style="display:none">Before ⟷ After
+   <input type="range" id="lbCmp" min="0" max="100" value="50"></label>`;
+ lbPanel.insertBefore(box,lbPanel.children[4]||null);
+ const cmp=document.createElement("div");cmp.id="lbCompare";
+ cmp.innerHTML=`<img id="lbCmpBefore" alt=""><img id="lbCmpAfter" alt="">
+  <div id="lbCmpLine"></div><span id="lbCmpTagB">Before</span><span id="lbCmpTagA">After</span>`;
+ $("#lbStage").appendChild(cmp);
+ const setZoom=pct=>{LB.scale=Math.max(.1,pct/100);LB.tx=0;LB.ty=0;lbLayout();
+  $("#lbZoom").value=Math.min(300,Math.round(LB.scale*100));
+  $("#lbZoomV").textContent=Math.round(LB.scale*100)+"%";};
+ $("#lbZoom").oninput=e=>setZoom(+e.target.value);
+ box.querySelectorAll("[data-fit]").forEach(b=>b.onclick=()=>{
+  const f=b.dataset.fit;
+  if(f==="fit"||f==="width")setZoom(100);
+  else if(LB.fit)setZoom((+f/100)/LB.fit*100);});
+ $("#lbCmpBtn").onclick=()=>{const on=!cmp.classList.contains("show");
+  cmp.classList.toggle("show",on);$("#lbCmpRow").style.display=on?"":"none";
+  $("#lbCmpBtn").classList.toggle("on",on);
+  if(on){$("#lbCmpBefore").src=fullImgUrl(LB.rel);
+   const ed=lbWorkingEdit();
+   $("#lbCmpAfter").src="/img?path="+encodeURIComponent(S.path)+"&rel="+encodeURIComponent(LB.rel)+"&w=1200"+(ed?"&edit="+encodeURIComponent(JSON.stringify(ed)):"");
+   $("#lbCmpAfter").style.filter=$("#lbImg").style.filter||"";}};
+ $("#lbCmp").oninput=e=>{const v=+e.target.value;
+  $("#lbCmpAfter").style.clipPath=`inset(0 0 0 ${v}%)`;$("#lbCmpLine").style.left=v+"%";};
+ const _openLb=openLightbox;openLightbox=function(i){cmp.classList.remove("show");
+  $("#lbCmpRow").style.display="none";_openLb(i);setZoom(100);};}
+
+/* ---------- update badge ---------- */
+const badge=document.createElement("span");badge.id="updBadge";badge.title="Update ready — click to check";
+const brand=$(".brand .tagline");if(brand)brand.after(badge);
+badge.onclick=()=>checkUpdates(true);
+const _showUpdate=showUpdate;showUpdate=function(u,manual){_showUpdate(u,manual);
+ const ready=u&&u.latest&&["deferred_dirty","deferred_building","dev_available","downloading","installing"].includes(u.status);
+ badge.textContent=ready?"⬆ v"+u.latest+" ready":"";badge.classList.toggle("show",!!ready);};
+
+/* ---------- auto-save session + crash restore ---------- */
+let capturedUI=null,sessionRestored=false;
+const _api=api;api=async function(name,args,t){const r=await _api(name,args,t);
+ if(name==="pdf_config"&&r&&r.cfg)capturedUI=r.cfg.ui_state||{};return r;};
+let lastSessionJson="";
+setInterval(()=>{if(!S.path||!S.pdf)return;
+ const snap=dirty()?{path:S.path,pdf:S.pdf,order:S.items.map(i=>i.rel),
+   edits:S.edits,ts:Date.now()}:"";
+ const j=snap?JSON.stringify(snap):"";
+ if(j===lastSessionJson)return;lastSessionJson=j;
+ api("pdf_ui_save",{ui:{session:j}});},3000);
+const _loadPlan=loadPlan;loadPlan=async function(){await _loadPlan();
+ if(sessionRestored||!capturedUI||!capturedUI.session)return;sessionRestored=true;
+ try{const snap=JSON.parse(capturedUI.session);
+  if(!snap||snap.path!==S.path||!snap.pdf)return;
+  if(S.pdf!==snap.pdf){if(!S.plan.some(p=>p.name===snap.pdf))return;
+   S.pdf=snap.pdf;renderPdfList();selectPdf(S.pdf);}
+  const byRel=new Map(S.items.map(i=>[i.rel,i]));
+  const ordered=(snap.order||[]).map(r=>byRel.get(r)).filter(Boolean);
+  S.items.filter(i=>!(snap.order||[]).includes(i.rel)).forEach(i=>ordered.push(i));
+  const changed=ordered.map(i=>i.rel).join("\n")!==S.loaded;
+  S.items=ordered;S.edits=snap.edits||{};
+  if(changed||Object.keys(S.edits).length){buildPages();updateBar();
+   logHist("Session restored");toast("↩ Session restored — your unsaved reorder/edits are back","ok",4500);}
+ }catch(_){}};
+
+/* ---------- onboarding tour (first time) ---------- */
+const TOUR=[
+ ["#quickPdf","⚡ Quick PDF","One click builds ALL category PDFs for the day, important news on top."],
+ ["#roPdfs","Pick a PDF","Choose a category on the left, then drag pages to reorder. Right-click a page for more actions."],
+ ["#v18Bar","Filter + rename","Chips show only blurry / duplicate / cut-off pages. 🏷 Rename renames clips with a pattern."],
+ ["#roSearch","Search","Type a filename or newspaper name — Enter jumps to the next match."],
+ ["#sidePrimary","Save PDF","Builds this PDF in the order on screen. Your reorder auto-saves — even after a crash."]];
+let tourIdx=0;
+const veil2=document.createElement("div");veil2.id="tourVeil";document.body.appendChild(veil2);
+const card=document.createElement("div");card.id="tourCard";card.style.display="none";
+document.body.appendChild(card);
+function endTour(){veil2.classList.remove("show");card.style.display="none";
+ $$(".tour-hl").forEach(e=>e.classList.remove("tour-hl"));
+ api("pdf_ui_save",{ui:{onboarded:1}});if(capturedUI)capturedUI.onboarded=1;}
+function showTourStep(){$$(".tour-hl").forEach(e=>e.classList.remove("tour-hl"));
+ if(tourIdx>=TOUR.length){endTour();toast("You're ready ✓ Ctrl+K opens every command","ok",3500);return;}
+ const [sel,title,body]=TOUR[tourIdx];const el=$(sel);
+ veil2.classList.add("show");card.style.display="";
+ card.innerHTML=`<h3>${title}</h3><p>${body}</p>
+  <div style="display:flex;gap:8px;margin-top:16px;align-items:center">
+   <span class="sub">${tourIdx+1} / ${TOUR.length}</span>
+   <button class="btn small" id="tourSkip" style="margin-left:auto">Skip</button>
+   <button class="btn pri small" id="tourNext">${tourIdx===TOUR.length-1?"Done ✓":"Next →"}</button></div>`;
+ if(el){el.classList.add("tour-hl");const r=el.getBoundingClientRect();
+  card.style.left=Math.max(12,Math.min(innerWidth-360,r.left))+"px";
+  card.style.top=Math.max(12,Math.min(innerHeight-230,r.bottom+14))+"px";}
+ else{card.style.left="50%";card.style.top="30%";}
+ $("#tourNext").onclick=()=>{tourIdx++;showTourStep();};
+ $("#tourSkip").onclick=endTour;}
+function startTour(){tourIdx=0;showTourStep();}
+$("#v18Tour").onclick=startTour;
+veil2.onclick=endTour;
+setTimeout(()=>{if(capturedUI&&!capturedUI.onboarded)startTour();},2500);
+logHist("PDF Maker opened");
+updateStats();
+})();
+
 (async function init() {
   const r = await api("pdf_config");
   const ui = (r.cfg && r.cfg.ui_state) || {};
   S.zoom = [50, 75, 100].includes(+ui.zoom) ? +ui.zoom : 100;
   $("#roZoom").value = String(S.zoom);
-  S.mode = ui.mode === "grid" ? "grid" : "list";
+  S.mode = ["grid","compact"].includes(ui.mode) ? ui.mode : "list";
   if (ui.theme) { document.body.classList.add(ui.theme); $("#themeBtn").textContent = ui.theme==="dark"?"☀️":"🌙"; }
   if (ui.accent) { document.documentElement.style.setProperty("--pri",ui.accent); $("#accentPick").value=ui.accent; }
   if (ui.density) { S.density=+ui.density; $("#density").value=S.density; }
@@ -5951,7 +6395,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": False, "error": "Unknown action."}, 404)
             return
         try:
-            length = min(int(self.headers.get("Content-Length") or 0), 5 * 1024 * 1024)
+            cap = 56 * 1024 * 1024 if m.group(1) == "import_files" else 5 * 1024 * 1024
+            length = min(int(self.headers.get("Content-Length") or 0), cap)
             raw = self.rfile.read(length) if length else b"{}"
             args = json.loads(raw.decode("utf-8") or "{}")
             if not isinstance(args, dict):

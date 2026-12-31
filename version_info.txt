@@ -5,8 +5,8 @@
 # in step with VERSION in pdfmaker.py and the repo-root VERSION file.
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 5, 0, 0),
-    prodvers=(1, 5, 0, 0),
+    filevers=(1, 8, 0, 0),
+    prodvers=(1, 8, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -21,12 +21,12 @@ VSVersionInfo(
         [
           StringStruct("CompanyName", "toorturay-blip"),
           StringStruct("FileDescription", "PDF Maker - reorder news pages and build the PDF"),
-          StringStruct("FileVersion", "1.6.0"),
+          StringStruct("FileVersion", "1.8.0"),
           StringStruct("InternalName", "PDFMaker"),
           StringStruct("LegalCopyright", "Copyright (c) toorturay-blip"),
           StringStruct("OriginalFilename", "PDFMaker.exe"),
           StringStruct("ProductName", "PDF Maker"),
-          StringStruct("ProductVersion", "1.6.0"),
+          StringStruct("ProductVersion", "1.8.0"),
         ],
       )
     ]),
