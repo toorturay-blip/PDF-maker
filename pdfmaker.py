@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.1.3"
+VERSION = "2.2.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,11 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.2.0", "date": "2026-12-31", "items": [
+        "No more browser popup (127.0.0.1 says) - all confirmations are now in-app",
+        "Quick PDF reads the real day plan first and no longer asks with a wrong 0 count",
+        "Apple-style polish: cleaner contrast, alignment, smooth animations, icons spread by context",
+    ]},
     {"version": "2.1.3", "date": "2026-12-31", "items": [
         "Fixed garbled headings/buttons (boxes between letters) from the icon pass",
     ]},
@@ -222,7 +227,7 @@ CHANGELOG = [
         " Performance mode — animations off, maximum speed",
         " Gestures — pinch to zoom, swipe to change page in the editor",
         " Calendar view of day folders (PDF counts, click to open)",
-        "⭐ Favourite tools bar — pin editor tools (right-click to pin)",
+        "Favourite tools bar — pin editor tools (right-click to pin)",
         " Check-for-updates button in Settings + this What's-new popup",
     ]},
     {"version": "1.8.1", "date": "2026-12-31", "items": [
@@ -3774,21 +3779,60 @@ body.dark #roBar .grp{background:#121826}
 input,select,textarea{vertical-align:middle}
 .pdf-item{align-items:center}
 .switch-row{align-items:center}
+
+/* ===== v2.2 Apple-style polish ===== */
+:root{--sub:#515154;--faint:#6e6e73;--border:#e3e3e6;--ease:cubic-bezier(.32,.72,0,1);--t:180ms}
+body.dark{--sub:#c3c9d4;--faint:#9aa3b2;--border:#2a3448;--text:#f5f5f7}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+h1,h2,h3,h4{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+.btn,.chip,.pdf-item,.seg button,.rail-btn{transition:background var(--t) var(--ease),color var(--t) var(--ease),transform 120ms var(--ease),box-shadow var(--t) var(--ease),border-color var(--t) var(--ease)}
+.btn:active,.chip:active,.rail-btn:active{transform:scale(.97)}
+.view.enter{animation:viewin 200ms var(--ease)}
+@keyframes viewin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.card{box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px -12px rgba(0,0,0,.10)}
+body.dark .card{box-shadow:0 1px 2px rgba(0,0,0,.25),0 12px 28px -14px rgba(0,0,0,.55)}
+.sub,.card .sub{color:var(--sub)}
+.side-label{color:var(--faint)}
+#sideFoot{gap:8px}
+#uiRow{grid-template-columns:repeat(4,36px);justify-content:space-between}
+#uiRow .btn,#uiRow input[type=color]{width:36px;height:36px;padding:0;border-radius:10px}
+#densityRow{height:32px}
+#densityRow input{flex:1;min-width:0}
+.appearRow{display:grid;grid-template-columns:36px 1fr auto;gap:8px;align-items:center;height:36px}
+.appearRow .btn{height:36px;padding:0 10px}
+.appearRow label{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:12px}
+.appearRow input[type=range]{flex:1;min-width:0}
+#roBar .grp{min-height:40px;align-items:center}
+#roBar .btn.small{height:32px}
+#roUndo,#roRedo,#roKeysBtn{width:32px;padding:0}
+#quitBtn{height:36px}
+#appModal{position:fixed;inset:0;z-index:150;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.42);opacity:0;transition:opacity 180ms var(--ease)}
+#appModal.show{display:flex;opacity:1}
+#appModal .am-card{background:var(--card);color:var(--text);width:min(400px,92vw);border-radius:20px;border:1px solid var(--border);box-shadow:0 28px 70px -18px rgba(0,0,0,.45);padding:24px;transform:scale(.96) translateY(6px);transition:transform 200ms var(--ease)}
+#appModal.show .am-card{transform:none}
+#appModal h3{margin:0 0 8px;font-size:17px;font-weight:650;letter-spacing:-.02em;text-align:center}
+#appModal p{margin:0;color:var(--sub);font-size:13.5px;line-height:1.55;text-align:center;white-space:pre-wrap;word-break:break-word;max-height:38vh;overflow:auto}
+#appModal input.am-input{width:100%;box-sizing:border-box;margin-top:16px;padding:10px 12px;font-size:14px}
+#appModal .am-row{display:flex;gap:10px;margin-top:20px}
+#appModal .am-row button{flex:1;height:40px;border-radius:11px;border:1px solid var(--border);background:var(--surface-3,#f2f2f4);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;transition:background var(--t),transform 120ms var(--ease)}
+body.dark #appModal .am-row button{background:#232c40}
+#appModal .am-row button:active{transform:scale(.98)}
+#appModal .am-ok{background:var(--pri)!important;border-color:transparent!important;color:#fff!important}
+#appModal .am-ok.danger{background:#d70015!important}
+@media (prefers-reduced-motion:reduce){#appModal,#appModal .am-card,.view.enter{transition:none;animation:none}}
+body.perf #appModal,body.perf #appModal .am-card{transition:none}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
   <div id="rail">
     <div class="rail-logo"><img class="app-icon" alt=""></div>
     <button class="rail-btn on" data-rail="order" title="Reorder" aria-label="Reorder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
-    <button class="rail-btn" data-rail="quick" title="Quick PDF — All Ready" aria-label="Quick PDF"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg></button>
-    <button class="rail-btn" data-rail="calendar" title="Calendar" aria-label="Calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
-    <button class="rail-btn" data-rail="split" title="Split view" aria-label="Split view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button>
     <div class="rail-sp"></div>
     <button class="rail-btn" data-rail="set" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></button>
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.1.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"></button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.2.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -3840,10 +3884,10 @@ input,select,textarea{vertical-align:middle}
       </div>
       <div class="sep"></div>
       <div class="grp">
-        <button class="btn small" id="roUndo" title="Undo (Ctrl+Z)">↩</button>
-        <button class="btn small" id="roRedo" title="Redo (Ctrl+Y)">↪</button>
-        <button class="btn small" id="roTop" title="Send selected to top (T)">⤒ Top</button>
-        <button class="btn small" id="roBottom" title="Send selected to bottom (B)">⤓ Bottom</button>
+        <button class="btn small" id="roUndo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+        <button class="btn small" id="roRedo" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
+        <button class="btn small" id="roTop" title="Send selected to top (T)">Top</button>
+        <button class="btn small" id="roBottom" title="Send selected to bottom (B)">Bottom</button>
         <select id="roSort" title="Sort helpers (undoable)">
           <option value="">Sort…</option>
           <option value="importance"> Importance (edotco/GP first)</option>
@@ -3861,20 +3905,20 @@ input,select,textarea{vertical-align:middle}
       <div class="sep"></div>
       <div class="grp">
         <div class="mode-seg" id="roMode" title="Viewer mode">
-          <button data-m="list"> Pages</button><button data-m="grid">▦ Grid</button>
+          <button data-m="list"> Pages</button><button data-m="grid">Grid</button>
         </div>
         <label>Zoom <select id="roZoom">
           <option value="50">50%</option><option value="75">75%</option>
           <option value="100" selected>Fit</option></select></label>
         <button class="btn pri small" id="roReport" title="Quick PDF Maker: build every category PDF for this day + summary"> Quick PDF</button>
-        <button class="btn small" id="roDup" title="Find duplicate images in this PDF">⧉ Duplicates</button>
+        <button class="btn small" id="roDup" title="Find duplicate images in this PDF">Duplicates</button>
         <button class="btn small" id="roQuality" title="Blur + cut-off headline check for this PDF"> Quality</button>
         <button class="btn small" id="roEditPdf" title="Edit a built PDF: reorder / delete / rotate / merge pages"> Edit PDF</button>
         <button class="btn small" id="roClear" title="Clear dashboard (files are not deleted)">Clear</button>
         <button class="btn small" id="roReset" title="Back to built-in newspaper order (undoable)">Default order</button>
         <button class="btn small" id="roOpen" title="Open the OutputPDF folder">Open Output</button>
         <button class="btn pri small" id="roSave" title="Build this PDF in the order on screen (Ctrl+S)"> Save PDF</button>
-        <button class="btn small" id="roKeysBtn" title="Keyboard shortcuts">⌨</button>
+        <button class="btn small" id="roKeysBtn" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"></button>
       </div>
     </div>
     <div class="card" id="roKeys">
@@ -4018,6 +4062,11 @@ input,select,textarea{vertical-align:middle}
   <p id="cmSub">PDF Maker will close.</p>
   <div class="cm-row"><button id="cmYes">Yes, close</button><button id="cmNo">No, stay</button></div>
  </div></div>
+<div id="appModal" role="alertdialog" aria-modal="true" aria-labelledby="amTitle">
+ <div class="am-card"><h3 id="amTitle"></h3><p id="amMsg"></p>
+  <input class="am-input" id="amInput" style="display:none">
+  <div class="am-row"><button id="amCancel">Cancel</button><button id="amOk" class="am-ok">OK</button></div>
+ </div></div>
 <div id="cmdPal"><div class="cmd-card"><input id="cmdInput" placeholder="Type a command… (Quick PDF, Save, Settings, Dark…)"><div id="cmdList"></div></div></div>
 <div id="keysOverlay"><div class="cmd-card" style="padding:20px"><h3>Shortcuts</h3>
 <p>Ctrl+K palette · ? shortcuts · [ ] sidebar · Ctrl+S save · Ctrl+Z/Y undo/redo<br>
@@ -4129,6 +4178,38 @@ function toast(msg, type, ms) {
   $("#toasts").appendChild(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, ms || 2500);
 }
+
+/* In-app dialogs: native confirm/alert/prompt show the local server
+   address ("127.0.0.1 says") in the app window, so never use them. */
+let _amResolve=null,_amQueue=Promise.resolve();
+function _amShow(o){return new Promise(res=>{
+  const m=$("#appModal");$("#amTitle").textContent=o.title||"PDF Maker";
+  $("#amMsg").textContent=o.msg||"";
+  const inp=$("#amInput");inp.style.display=o.input?"block":"none";
+  inp.value=o.value||"";inp.placeholder=o.placeholder||"";
+  const ok=$("#amOk"),cancel=$("#amCancel");
+  ok.textContent=o.ok||"OK";ok.className="am-ok"+(o.danger?" danger":"");
+  cancel.textContent=o.cancel||"Cancel";cancel.style.display=o.noCancel?"none":"";
+  m.classList.add("show");_amResolve=v=>{m.classList.remove("show");res(v);};
+  setTimeout(()=>{(o.input?inp:ok).focus();if(o.input)inp.select();},30);
+});}
+function appConfirm(title,msg,ok,danger){
+  const run=()=>_amShow({title,msg,ok:ok||"OK",danger:!!danger});
+  const p=_amQueue.then(run,run);_amQueue=p.then(()=>{},()=>{});return p;}
+function appAlert(title,msg){
+  const run=()=>_amShow({title,msg,ok:"OK",noCancel:true});
+  const p=_amQueue.then(run,run);_amQueue=p.then(()=>{},()=>{});return p;}
+function appPrompt(title,msg,value){
+  const run=()=>_amShow({title,msg,ok:"Add",input:true,value:value||""});
+  const p=_amQueue.then(run,run);_amQueue=p.then(()=>{},()=>{});return p;}
+$("#amOk").onclick=()=>{if(_amResolve)_amResolve($("#amInput").style.display==="none"?true:$("#amInput").value);};
+$("#amCancel").onclick=()=>{if(_amResolve)_amResolve($("#amInput").style.display==="none"?false:null);};
+$("#appModal").addEventListener("pointerdown",e=>{if(e.target.id==="appModal"&&_amResolve)_amResolve($("#amInput").style.display==="none"?false:null);});
+document.addEventListener("keydown",e=>{
+  if(!$("#appModal").classList.contains("show"))return;
+  if(e.key==="Escape"){e.preventDefault();$("#amCancel").click();}
+  else if(e.key==="Enter"&&document.activeElement.id==="amInput"){e.preventDefault();$("#amOk").click();}
+},true);
 const lines = (t) => t.split("\n").map(s => s.trim()).filter(Boolean);
 const kvLines = (o, sep) => Object.keys(o).map(k => k + sep + (Array.isArray(o[k]) ? o[k].join(", ") : o[k])).join("\n");
 
@@ -4187,11 +4268,11 @@ async function loadDays() {
     : '<span class="sub">No day folders found under ' + esc(S.base) + "</span>";
   $$("#pdDays .chip").forEach(b => b.onclick = () => setPath(b.dataset.p, true));
 }
-function setPath(p, refresh) {
+async function setPath(p, refresh) {
   p = (p || "").trim();
   if (refresh && p !== S.path && S.building) { toast("Wait — a PDF is building", "warn", 2000); $("#dayPath").value = S.path; return; }
   if (refresh && p !== S.path && dirty() &&
-      !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Change folder and lose the reorder?")) {
+      !(await appConfirm("Change folder?","You have unsaved reorder/edits that aren't in a PDF yet. Change folder and lose the reorder?","Change folder",true))) {
     $("#dayPath").value = S.path; return;
   }
   S.path = p; $("#dayPath").value = p;
@@ -4419,10 +4500,10 @@ function renderPdfList() {
        ${S.builtSet.has(p.name) ? '<span class="custom" title="PDF built this session"></span>' : ""}
        <span class="meta">${p.images.length}p</span><span class="pin${(S.pinned||[]).includes(p.name)?" on":""}" data-pin="${esc(p.name)}" title="Pin"></span></button>`).join("")
     : '<div class="empty-art"><div class="big"></div><p>No PDFs from this folder — check Categories / Blacklist.</p></div>';
-  $$("#roPdfs .pdf-item").forEach(b => b.onclick = () => {
+  $$("#roPdfs .pdf-item").forEach(b => b.onclick = async () => {
     if (b.dataset.n === S.pdf) return;
     if (S.building) { toast("Wait — a PDF is building", "warn", 2000); return; }
-    if (dirty() && !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Switch and lose the reorder?")) return;
+    if (dirty() && !(await appConfirm("Switch PDF?","You have unsaved reorder/edits that aren't in a PDF yet. Switch and lose the reorder?","Switch",true))) return;
     S.pdf = b.dataset.n; S.recent=[S.pdf,...(S.recent||[]).filter(x=>x!==S.pdf)].slice(0,8); persistUI(); savePrefs(); renderPdfList(); selectPdf(S.pdf);
   });
   const t = $("#roTitle");
@@ -4742,7 +4823,7 @@ function select(i, ev) {
 async function deleteIndices(idx){
   idx=[...new Set(idx)].filter(i=>S.items[i]).sort((a,b)=>a-b); if(!idx.length)return;
   const names=idx.map(i=>S.items[i].file).join("\n");
-  if(!confirm("Delete "+idx.length+" image(s)?\n\n"+names+"\n\nMoves to PDF Maker trash (Ctrl+Z undo), leaves this PDF."))return;
+  if(!(await appConfirm("Delete "+idx.length+" image(s)?",names+"\n\nMoves to PDF Maker trash (Ctrl+Z undo), leaves this PDF.","Delete",true)))return;
   const done=[];
   for(const i of [...idx].reverse()){const it=S.items[i];const r=await api("pdf_delete_image",{path:S.path,rel:it.rel});
     if(!r.ok){toast(r.error||"Delete failed","warn",3000);continue;}
@@ -5270,16 +5351,26 @@ async function runQuality() {
 }
 async function runReport() {
   if (!S.path || S.building) return;
-  const n = S.plan.length;
-  if (!confirm("One-click report?\n\nBuild all " + n + " PDF(s) for this day" +
-      (S.pdf && dirty() ? " (the open PDF keeps your reorder/edits)"
-        : " — important news on top, strongest context first") +
-      " and write a summary into OutputPDF.")) return;
+  /* Always read the real day plan first: S.plan is empty/stale when
+     Quick PDF is clicked from Settings or before Reorder loads, which
+     is why the old popup said "Build all 0 PDF(s)". */
+  let plan = (S.planPath === S.path && S.plan.length) ? S.plan : null;
+  if (!plan) {
+    const pr = await api("pdf_plan", { path: S.path });
+    if (pr.ok && pr.pdfs) { plan = pr.pdfs; S.plan = pr.pdfs; S.planPath = S.path; renderPdfList(); }
+  }
+  const n = plan ? plan.length : 0;
+  if (!n) {
+    await appAlert("No PDFs to build yet",
+      "No category PDFs were found in this day folder:\n" + S.path +
+      "\n\nPick a day folder with clipping images (Recent days in the sidebar), or check Categories in Settings.");
+    return;
+  }
   S.building = true; S.reporting = true; S.quickTotal = n; S.quickDone = 0;
-  $("#roSave").textContent = " Quick PDF…";
-  $("#sidePrimary").textContent = " Quick PDF…";
+  $("#roSave").textContent = " Quick PDF\u2026";
+  $("#sidePrimary").textContent = " Quick PDF\u2026";
   $("#quickPdf").disabled = true;
-  $("#quickPdf").textContent = " Building 0/" + n + " PDFs…";
+  $("#quickPdf").textContent = " Building 0/" + n + " PDFs\u2026";
   $("#quickBar").style.display = "block"; $("#quickFill").style.width = "4%";
   updateBar();
   const r = await api("pdf_report_all", { path: S.path,
@@ -5289,13 +5380,13 @@ async function runReport() {
   if (!r.ok) {
     S.building = false; S.reporting = false;
     $("#roSave").textContent = " Save PDF";
-    $("#sidePrimary").textContent = " Save PDF";
+    $("#sidePrimary").textContent = S.tab === "order" ? " Save PDF" : " Save settings";
     $("#quickPdf").disabled = false;
-    $("#quickPdf").textContent = " Quick PDF — All Ready";
+    $("#quickPdf").textContent = " Quick PDF \u2014 All Ready";
     $("#quickBar").style.display = "none";
     toast(r.error || "Could not start report", "error", 4500);
     updateBar();
-  } else toast(" Building " + r.pdfs + " PDFs (" + r.pages + " pages)…", "ok", 3000);
+  } else toast(" Building " + r.pdfs + " PDFs (" + r.pages + " pages)\u2026", "ok", 3000);
 }
 /* ---- edit a built PDF ---- */
 const EP = { name: "", pages: [], pdfs: [] };
@@ -5370,8 +5461,7 @@ function epRender() {
     '<button class="btn" id="epOverwrite">Overwrite original</button>' +
     '<span class="sub">Overwrite keeps a .bak backup.</span>';
   const save = async mode => {
-    if (mode === "overwrite" && !confirm("Overwrite " + EP.name +
-        "?\n\nA .bak backup is kept in OutputPDF.")) return;
+    if (mode === "overwrite" && !(await appConfirm("Overwrite PDF?","Overwrite " + EP.name + "?\n\nA .bak backup is kept in OutputPDF.","Overwrite",true))) return;
     const r = await api("pdf_pdf_edit", { path: S.path, name: EP.name,
       pages: EP.pages.map(pg => ({ doc: pg.doc, src: pg.src, rotate: pg.rotate })),
       mode }, 120000);
@@ -5417,8 +5507,8 @@ function resetOrder() {  // local only: back to built-in newspaper order, undoab
 }
 $("#roSave").onclick = savePdf;
 $("#roReset").onclick = resetOrder;
-$("#roClear").onclick = () => {
-  if (!confirm("Clear the dashboard?\n\nThis only clears the screen/selection. No image files are deleted.")) return;
+$("#roClear").onclick = async () => {
+  if (!(await appConfirm("Clear the dashboard?","This only clears the screen/selection. No image files are deleted.","Clear"))) return;
   S.pdf = null; S.items = []; S.sel = -1; S.selSet = new Set(); S.edits = {};
   S.undo = []; S.redo = []; S.loaded = "";
   $("#roPages").innerHTML = '<div style="padding:40px;text-align:center;color:#888">Dashboard cleared.<br>Pick a PDF from the left to load pages.</div>';
@@ -5515,9 +5605,9 @@ function openLightbox(i) {
   img.src = fullImgUrl(LB.rel);
   lbLayout();
 }
-function closeLightbox(force) {
+async function closeLightbox(force) {
   if (!force && lbChanged() &&
-      !confirm("Discard unapplied crop/padding changes?")) return false;
+      !(await appConfirm("Discard changes?","Discard unapplied crop/padding changes?","Discard",true))) return false;
   LB.open = false; $("#lb").classList.remove("open");
   $("#lbImg").src = "";
   return true;
@@ -5729,7 +5819,7 @@ $("#lbRemove").onclick = () => { LB.crop=[0,0,1,1]; LB.pad=[0,0,0,0];
   LB.adj={}; LB.tf={}; LB.filter="none"; LB.ann=[]; lbApply(); };
 $("#lbDelete").onclick = async () => {
   const it = S.items[LB.idx]; if (!it) return;
-  if (!confirm("Delete this image?\n\n" + it.file + "\n\nIt moves to PDF Maker trash (Undo with Ctrl+Z) and leaves this PDF.")) return;
+  if (!(await appConfirm("Delete this image?",it.file + "\n\nIt moves to PDF Maker trash (Undo with Ctrl+Z) and leaves this PDF.","Delete",true))) return;
   const r = await api("pdf_delete_image", { path: S.path, rel: it.rel });
   if (!r.ok) { toast(r.error || "Delete failed", "warn", 3000); return; }
   S.undo.push({ type: "delete", item: it, idx: LB.idx, token: r.token }); S.redo = [];
@@ -5778,10 +5868,10 @@ $("#lbCropReset").onclick = () => { LB.crop = [0,0,1,1]; lbLayout(); };
 $("#lbPadReset").onclick = () => { LB.pad = [0,0,0,0]; lbSyncPanel(); lbLayout(); };
 $("#lbFit").onclick = () => { LB.scale = 1; LB.tx = 0; LB.ty = 0; lbLayout(); };
 $("#lb100").onclick = () => { if (LB.fit) LB.scale = 1 / LB.fit; lbLayout(); };
-function lbNav(d) {
+async function lbNav(d) {
   const n = LB.idx + d;
   if (n < 0 || n >= S.items.length) return;
-  if (lbChanged() && !confirm("Discard unapplied crop/padding changes?")) return;
+  if (lbChanged() && !(await appConfirm("Discard changes?","Discard unapplied crop/padding changes?","Discard",true))) return;
   select(n); openLightbox(n);
 }
 $("#lbPrev").onclick = () => lbNav(-1);
@@ -5806,7 +5896,7 @@ $("#lbStage").addEventListener("dblclick", () => {
   LB.scale = LB.scale > 1.05 ? 1 : (LB.fit ? 1 / LB.fit : 2);
   LB.tx = 0; LB.ty = 0; lbLayout();
 });
-$("#lbStage").addEventListener("pointerdown", e => {
+$("#lbStage").addEventListener("pointerdown", async e => {
   if (e.button !== 0) return;
   const canvas = $("#lbCanvas"), r = canvas.getBoundingClientRect();
   if (LB.tool === "crop") {
@@ -5820,7 +5910,7 @@ $("#lbStage").addEventListener("pointerdown", e => {
     const [fx, fy] = lbFrac(e);
     const color = $("#psColor").value, size = +$("#psSize").value;
     if (LB.tool === "text") {
-      const txt = prompt("Text to add:");
+      const txt = await appPrompt("Add text","Type the text to place on the image.");
       if (txt) { lbPushUndo(); LB.ann.push({k:"text",x:fx,y:fy,text:txt,color,size}); lbLayout(); }
       return;
     }
@@ -5936,8 +6026,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v2.1.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.1.0")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.2.0")}</p>
       <button class="btn small" id="cUpd"> Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
@@ -5956,7 +6046,7 @@ async function loadSettings(force) {
     if (!r.ok) toast(r.error || "Could not open update log", "error", 5000);
   };
   $("#cReset").onclick = async () => {
-    if (!confirm("Reset PDF settings to defaults?")) return;
+    if (!(await appConfirm("Reset settings?","Reset PDF settings to defaults?","Reset",true))) return;
     await api("pdf_config_reset"); S.settingsLoaded = false; await loadSettings(true);
     S.planPath = ""; loadDays(); loadPlan();
     toast("Reset ", "ok", 1500);
@@ -6525,10 +6615,10 @@ document.addEventListener("keydown",e=>{
 
 /* settings row: auto-dark, font size, thumbnail quality */
 const row=document.createElement("div");
-row.style.cssText="display:flex;gap:6px;flex-wrap:wrap;align-items:center";
+row.className="appearRow";
 row.innerHTML=`
- <button class="btn small" id="autoDarkBtn" title="Follow Windows dark/light"> Auto</button>
- <label style="font-size:12px;color:var(--sub)">A<input type="range" id="fontSize" min="13" max="20" value="16" style="width:64px;vertical-align:middle"></label>
+ <button class="btn small" id="autoDarkBtn" title="Follow Windows dark/light" aria-label="Follow Windows theme"></button>
+ <label title="Text size">A<input type="range" id="fontSize" min="13" max="20" value="16"></label>
  <button class="btn small" id="thumbQBtn" title="Thumbnail quality: fast (small) / sharp (bigger)"> Fast</button>`;
 const dens=$("#densityRow");if(dens)dens.after(row);
 let autoDark=localStorage.getItem("pm_auto_dark")==="1";
@@ -6538,8 +6628,7 @@ function applyAutoDark(){if(!autoDark)return;
  document.body.classList.toggle("light",!mq.matches);
  $("#themeBtn").textContent=mq.matches?"":"";}
 if(mq.addEventListener)mq.addEventListener("change",applyAutoDark);
-function drawAuto(){$("#autoDarkBtn").classList.toggle("pri",autoDark);
- $("#autoDarkBtn").textContent=autoDark?" Auto ":" Auto";}
+function drawAuto(){$("#autoDarkBtn").classList.toggle("pri",autoDark);}
 $("#autoDarkBtn").onclick=()=>{autoDark=!autoDark;
  localStorage.setItem("pm_auto_dark",autoDark?"1":"0");drawAuto();applyAutoDark();
  toast(autoDark?"Following Windows theme ":"Auto-dark off","ok",1800);};
@@ -6753,10 +6842,10 @@ function openSplit(){
       else toast("Press Open on that side first, then click a page", "", 2200);
     });
     const ob = $("[data-open]", head);
-    if (ob) ob.onclick = () => {
+    if (ob) ob.onclick = async () => {
       if (name === S.pdf) { closeToolModal(); return; }
       if (S.building) { toast("Wait — a PDF is building", "warn", 2000); return; }
-      if (dirty() && !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Switch and lose the reorder?")) return;
+      if (dirty() && !(await appConfirm("Switch PDF?","You have unsaved reorder/edits that aren't in a PDF yet. Switch and lose the reorder?","Switch",true))) return;
       S.pdf = name; renderPdfList(); selectPdf(name); closeToolModal();
       toast("Opened " + shortName(name), "ok", 1800);
     };
@@ -7083,7 +7172,7 @@ if (!Array.isArray(favs) || !favs.length)
 const lbPanel19 = $("#lbPanel");
 const favWrap = document.createElement("div");
 favWrap.id = "favWrap";
-favWrap.innerHTML = `<h4>⭐ Favourite tools</h4><div id="favBar"></div>
+favWrap.innerHTML = `<h4>Favourite tools</h4><div id="favBar"></div>
   <button class="btn small" id="favPin" style="width:100%;margin-top:8px">
    Pin current tool</button>
   <p class="fav-hint">Right-click any editor tool to pin / unpin it.
@@ -7120,14 +7209,14 @@ function toggleFav(id){
     toast("Unpinned " + d[1], "", 1600);
   } else {
     favs.push(id);
-    toast("⭐ Pinned " + d[1] + " to favourites", "ok", 1800);
+    toast("Pinned " + d[1] + " to favourites", "ok", 1800);
   }
   saveFavs(); drawFavs();
 }
 const favPinBtn = $("#favPin");
 if (favPinBtn) favPinBtn.onclick = () => {
   const id = (typeof LB !== "undefined" && LB.tool) || "view";
-  if (favs.includes(id)) toast("Already in favourites ⭐", "", 1600);
+  if (favs.includes(id)) toast("Already in favourites ", "", 1600);
   else toggleFav(id);
 };
 if (lbPanel19) lbPanel19.addEventListener("contextmenu", e => {
@@ -7216,7 +7305,7 @@ try {
 } catch(_){}
 const ko = $("#keysOverlay p");
 if (ko) ko.innerHTML +=
-  "<br>Editor: pinch = zoom · swipe ◀ ▶ = page · right-click tool = pin ⭐";
+  "<br>Editor: pinch = zoom · swipe ◀ ▶ = page · right-click tool = pin ";
 
 /* ---------- first launch after update: What's-new popup ---------- */
 setTimeout(async () => {
@@ -7292,10 +7381,14 @@ plug:'<path d="M9 3v6M15 3v6M6 9h12v3a6 6 0 0 1-12 0zM12 18v3"/>',
 edit:'<path d="m5 19 1-4L16 5l3 3L9 18zM14 7l3 3"/>',
 chat:'<path d="M4 5h16v11H9l-5 4z"/>',
 target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
-cap:'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 12 1.5 12 0v-5M22 9v6"/>'
+cap:'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 12 1.5 12 0v-5M22 9v6"/>',
+undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14h-3"/>',
+redo:'<path d="m15 14 5-5-5-5"/><path d="M20 9h-9a7 7 0 0 0 0 14h3"/>',
+keys:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+auto:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>'
 };
 function _svgIcon(name){const d=_ICONS[name];return d?'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>':"";}
-const _BTN_ICONS={quickPdf:"bolt",sidePrimary:"save",roSave:"save",roReport:"bolt",
+const _BTN_ICONS={roUndo:"undo",roRedo:"redo",roKeysBtn:"keys",autoDarkBtn:"auto",quickPdf:"bolt",sidePrimary:"save",roSave:"save",roReport:"bolt",
 themeBtn:"moon",soundBtn:"sound",roQuality:"search",roDup:"clip",roEditPdf:"edit",
 lbDelete:"trash",cUpd:"refresh",v19Check:"refresh",aboutCheck:"refresh",v19McpSet:"plug",
 v19CalSet:"calendar",v18Rename:"tag",v18Hist:"clock",v18Tour:"cap"};
