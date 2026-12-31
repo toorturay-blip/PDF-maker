@@ -1,10 +1,15 @@
-# PDF Maker (standalone) — v1.8.0
+# PDF Maker (standalone) — v1.8.1
 
 ## ⬇ Download the Windows app
 
 **[Download PDFMaker.exe](https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe)** — no installation, just double-click to run.
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
+
+## UI pack 2 (v1.8.1)
+- Page scrubber rail, category colour dots, build-time estimate,
+  focus mode (F), Undo button inside toasts, auto dark following
+  Windows, font-size slider, thumbnail quality Fast/Sharp toggle.
 
 ## UI pack (v1.8.0)
 - 🏷 Batch rename with pattern ({paper} {page} {n} {date} {name} {pdf}) + preview.

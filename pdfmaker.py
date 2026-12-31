@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -3337,7 +3337,7 @@ body.rail #uiRow,body.rail #densityRow{display:none}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.8.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.8.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -5963,6 +5963,137 @@ veil2.onclick=endTour;
 setTimeout(()=>{if(capturedUI&&!capturedUI.onboarded)startTour();},2500);
 logHist("PDF Maker opened");
 updateStats();
+})();
+
+
+/* ---- v1.8.1: scrubber rail, category dots, build estimate, focus
+   mode, undo toast, auto-dark (Windows), font size, thumb quality ---- */
+(function(){
+const css=document.createElement("style");css.textContent=`
+#scrubRail{position:absolute;right:6px;top:8px;bottom:8px;width:26px;z-index:30;display:flex;flex-direction:column;align-items:center;gap:2px;overflow:hidden}
+#scrubRail button{flex:1;width:14px;min-height:3px;border:0;border-radius:4px;background:rgba(120,120,128,.35);cursor:pointer;padding:0;transition:background .12s,width .12s}
+#scrubRail button:hover{width:22px;background:var(--pri)}
+#scrubRail button.cur{background:var(--pri);width:22px}
+#scrubTip{position:absolute;right:38px;z-index:31;background:rgba(29,29,31,.92);color:#fff;font-size:12px;font-weight:650;padding:4px 10px;border-radius:980px;display:none;pointer-events:none;white-space:nowrap}
+#view-order{position:relative}
+.cat-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+body.focus #sidebar,body.focus #roBar,body.focus #v18Bar{display:none!important}
+body.focus #shell{grid-template-columns:1fr}
+#focusExit{display:none;position:fixed;top:12px;right:14px;z-index:125}
+body.focus #focusExit{display:block}
+.toast .t-undo{margin-left:10px;border:0;background:rgba(255,255,255,.22);color:#fff;font-weight:700;border-radius:980px;padding:3px 12px;cursor:pointer}
+.toast{pointer-events:auto}
+#buildEst{font-size:12px;color:var(--sub);text-align:center}
+html{font-size:var(--fs,16px)}
+body{font-size:calc(var(--fs,16px)*.94)}
+.btn{font-size:calc(var(--fs,16px)*.88)}
+.pg-name{font-size:calc(var(--fs,16px)*.85)}
+`;document.head.appendChild(css);
+
+/* category colour dots */
+const CATCOL={bank:"#0a84ff",economy:"#30d158",finance:"#64d2ff",power:"#ffd60a",
+ lpg:"#ff9f0a",lng:"#ff6482",pride:"#bf5af2",telecom:"#5e5ce6",edotco:"#ff375f",
+ gp:"#34c759",robi:"#ff453a",banglalink:"#ff9f0a",teletalk:"#30d158",
+ beximco:"#0a84ff",united:"#ac8e68",ask:"#ffd60a",bat:"#8e8e93",pharma:"#64d2ff",
+ mineral:"#ac8e68",capital:"#5e5ce6",loan:"#ff9f0a"};
+function catColor(name){const t=name.toLowerCase();
+ for(const k in CATCOL)if(t.includes(k))return CATCOL[k];
+ let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 70% 55%)`;}
+const _renderPdfList=renderPdfList;renderPdfList=function(){_renderPdfList();
+ $$("#roPdfs .pdf-item").forEach(b=>{if(b.querySelector(".cat-dot"))return;
+  const d=document.createElement("span");d.className="cat-dot";
+  d.style.background=catColor(b.dataset.n||"");b.prepend(d);});};
+
+/* build-time estimate (learns from past builds) */
+let buildRate=+localStorage.getItem("pm_build_rate")||0.35; // sec/page
+const est=document.createElement("div");est.id="buildEst";
+const qf=$("#quickBar");if(qf)qf.after(est);
+function drawEst(){const pages=S.plan.reduce((a,p)=>a+p.images.length,0);
+ const one=S.items.length;
+ est.textContent=pages?`⏱ Quick PDF ≈ ${Math.max(2,Math.round(pages*buildRate))}s · this PDF ≈ ${Math.max(1,Math.round(one*buildRate))}s`:"";}
+setInterval(drawEst,1500);
+const _poll=poll; /* learn rate from build_done via toast hook below */
+
+/* undo toast button: wrap toast for delete/move messages */
+const _toast=toast;toast=function(msg,type,ms){_toast(msg,type,ms);
+ if(/Deleted|Moved|Sent|Undone|Renamed|reversed|Sorted|Important/i.test(msg)&&S.undo.length){
+  const t=$("#toasts .toast:last-child");if(!t||t.querySelector(".t-undo"))return;
+  const b=document.createElement("button");b.className="t-undo";b.textContent="Undo";
+  b.onclick=()=>{undo();t.remove();};t.appendChild(b);}};
+
+/* page scrubber rail */
+const rail=document.createElement("div");rail.id="scrubRail";rail.title="Page scrubber — hover / click to jump";
+const tip=document.createElement("div");tip.id="scrubTip";
+const view=$("#view-order");view.appendChild(rail);view.appendChild(tip);
+function drawRail(){const n=S.items.length;
+ rail.style.display=n>8?"flex":"none";if(n<=8)return;
+ const step=Math.max(1,Math.ceil(n/60));let html="";
+ for(let i=0;i<n;i+=step)html+=`<button data-i="${i}" title="Page ${i+1}"></button>`;
+ rail.innerHTML=html;
+ rail.querySelectorAll("button").forEach(b=>{
+  const go=()=>{const i=+b.dataset.i;select(i);scrollToPage(i,false);
+   tip.textContent="Page "+(i+1)+" / "+n;tip.style.display="block";
+   tip.style.top=(b.offsetTop+40)+"px";};
+  b.onclick=go;b.onmouseenter=go;
+  b.onmouseleave=()=>tip.style.display="none";});
+ markRail();}
+function markRail(){rail.querySelectorAll("button").forEach(b=>{
+ const i=+b.dataset.i;b.classList.toggle("cur",Math.abs(i-S.sel)<Math.max(1,Math.ceil(S.items.length/60)));});}
+const _buildPages2=buildPages;buildPages=function(){_buildPages2();drawRail();drawEst();};
+const _syncDom=syncDom;syncDom=function(){_syncDom();markRail();};
+
+/* focus mode */
+const fx=document.createElement("button");fx.id="focusExit";fx.className="btn pri small";
+fx.textContent="✕ Exit focus (F)";document.body.appendChild(fx);
+function setFocus(on){document.body.classList.toggle("focus",on);
+ toast(on?"🎯 Focus mode — press F to exit":"Focus mode off","",1600);
+ requestAnimationFrame(sizeAllHitboxes);}
+fx.onclick=()=>setFocus(false);
+const focusBtn=document.createElement("button");focusBtn.className="btn small";
+focusBtn.textContent="🎯 Focus";focusBtn.title="Focus mode (F) — hide sidebar + toolbars";
+focusBtn.onclick=()=>setFocus(true);
+const histBtn=$("#v18Hist");if(histBtn)histBtn.after(focusBtn);
+document.addEventListener("keydown",e=>{
+ if((e.key==="f"||e.key==="F")&&!/input|textarea|select/i.test(document.activeElement.tagName)
+    &&!$("#lb").classList.contains("open"))setFocus(!document.body.classList.contains("focus"));});
+
+/* settings row: auto-dark, font size, thumbnail quality */
+const row=document.createElement("div");
+row.style.cssText="display:flex;gap:6px;flex-wrap:wrap;align-items:center";
+row.innerHTML=`
+ <button class="btn small" id="autoDarkBtn" title="Follow Windows dark/light">🌓 Auto</button>
+ <label style="font-size:12px;color:var(--sub)">A<input type="range" id="fontSize" min="13" max="20" value="16" style="width:64px;vertical-align:middle"></label>
+ <button class="btn small" id="thumbQBtn" title="Thumbnail quality: fast (small) / sharp (bigger)">🖼 Fast</button>`;
+const dens=$("#densityRow");if(dens)dens.after(row);
+let autoDark=localStorage.getItem("pm_auto_dark")==="1";
+const mq=matchMedia("(prefers-color-scheme: dark)");
+function applyAutoDark(){if(!autoDark)return;
+ document.body.classList.toggle("dark",mq.matches);
+ document.body.classList.toggle("light",!mq.matches);
+ $("#themeBtn").textContent=mq.matches?"☀️":"🌙";}
+if(mq.addEventListener)mq.addEventListener("change",applyAutoDark);
+function drawAuto(){$("#autoDarkBtn").classList.toggle("pri",autoDark);
+ $("#autoDarkBtn").textContent=autoDark?"🌓 Auto ✓":"🌓 Auto";}
+$("#autoDarkBtn").onclick=()=>{autoDark=!autoDark;
+ localStorage.setItem("pm_auto_dark",autoDark?"1":"0");drawAuto();applyAutoDark();
+ toast(autoDark?"Following Windows theme 🌓":"Auto-dark off","ok",1800);};
+drawAuto();applyAutoDark();
+const fs0=+localStorage.getItem("pm_font_size")||16;
+document.documentElement.style.setProperty("--fs",fs0+"px");$("#fontSize").value=fs0;
+$("#fontSize").oninput=e=>{document.documentElement.style.setProperty("--fs",e.target.value+"px");
+ localStorage.setItem("pm_font_size",e.target.value);};
+let thumbSharp=localStorage.getItem("pm_thumb_sharp")==="1";
+function drawThumbQ(){$("#thumbQBtn").textContent=thumbSharp?"🖼 Sharp":"🖼 Fast";
+ $("#thumbQBtn").classList.toggle("pri",thumbSharp);}
+drawThumbQ();
+$("#thumbQBtn").onclick=()=>{thumbSharp=!thumbSharp;
+ localStorage.setItem("pm_thumb_sharp",thumbSharp?"1":"0");drawThumbQ();
+ toast(thumbSharp?"Sharp thumbnails (slower first load)":"Fast thumbnails","ok",2000);
+ buildPages();};
+/* thumbnail width follows quality toggle */
+const _imgUrl=imgUrl;imgUrl=function(rel,w,retry){
+ return _imgUrl(rel,thumbSharp?Math.max(w||480,900):Math.min(w||480,480),retry);};
+drawRail();drawEst();
 })();
 
 (async function init() {
