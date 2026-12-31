@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,10 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.0.2", "date": "2026-12-31", "items": [
+        "🐛 Fixed the app hanging (\"Not Responding\") when closing — "
+        "the close-confirm popup no longer freezes the window",
+    ]},
     {"version": "2.0.1", "date": "2026-12-31", "items": [
         "🪟 Always opens in its own app window — no more silent jump to Chrome/localhost",
         "🩺 If the window cannot open, you now see why (and a log file is saved)",
@@ -5930,8 +5934,18 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && $("#closeModal").classList.contains("show")) hideCloseConfirm();
 });
 $("#cmYes").onclick = async () => {
+  const yes = $("#cmYes"), no = $("#cmNo");
+  if (yes.disabled) return;
+  yes.disabled = no.disabled = true;
   hideCloseConfirm();
-  try { await fetch("/api/pdf_quit", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" }); } catch (_) {}
+  // Never wait forever on the quit call: abort after 1.5s. The server
+  // force-exits the process shortly after a confirmed quit regardless.
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 1500);
+    await fetch("/api/pdf_quit", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}", signal: ctl.signal });
+    clearTimeout(timer);
+  } catch (_) {}
   document.body.innerHTML = "<div style='padding:48px;font-family:-apple-system,Segoe UI,sans-serif'><h2>PDF Maker closed.</h2><p>You can close this window.</p></div>";
 };
 $("#quitBtn").onclick = () => showCloseConfirm();
@@ -7537,26 +7551,82 @@ _SERVER = None
 _WINDOW = None
 _QUIT = threading.Event()
 _CLOSE_CONFIRMED = threading.Event()
+_SHUTDOWN_STARTED = threading.Event()
+_CLOSE_PROMPT_LOCK = threading.Lock()
+_CLOSE_PROMPT_AT = 0.0  # monotonic time of last close-confirm request
 
 
 def _shutdown():
-    """Close the native window (if any) and stop the server. Falls back to
-    a hard exit after a grace period so no orphan process is left behind."""
-    def _force():
-        time.sleep(3)
-        os._exit(0)
+    """Close the native window (if any) and stop the server. Never blocks
+    the caller: destroy()/shutdown() run on daemon threads, and a hard
+    exit after a short grace period guarantees no hung/orphan process
+    even if the GUI thread is wedged."""
+    if _SHUTDOWN_STARTED.is_set():
+        return
+    _SHUTDOWN_STARTED.set()
+    _CLOSE_CONFIRMED.set()
     _QUIT.set()
-    threading.Thread(target=_force, daemon=True).start()
-    try:
-        if _WINDOW is not None:
-            _WINDOW.destroy()
-    except Exception:
-        pass
-    try:
-        if _SERVER is not None:
-            _SERVER.shutdown()
-    except Exception:
-        pass
+
+    def _force():
+        time.sleep(2.5)
+        os._exit(0)
+
+    def _destroy():
+        try:
+            if _WINDOW is not None:
+                _WINDOW.destroy()
+        except Exception:
+            pass
+
+    def _stop_server():
+        try:
+            if _SERVER is not None:
+                _SERVER.shutdown()
+        except Exception:
+            pass
+
+    threading.Thread(target=_force, daemon=True, name="PDFMakerForceExit").start()
+    threading.Thread(target=_destroy, daemon=True, name="PDFMakerDestroy").start()
+    threading.Thread(target=_stop_server, daemon=True, name="PDFMakerStopServer").start()
+
+
+def _request_close_confirm():
+    """Ask the page to show the 'Are you trying to close this app?' modal.
+
+    MUST NOT run evaluate_js on the calling thread: pywebview fires the
+    'closing' event on the GUI thread, and evaluate_js blocks waiting for
+    the script result, whose WebView2 completion callback also needs the
+    GUI thread -- the modal paints, then the window deadlocks and Windows
+    marks it '(Not Responding)'. So evaluate on a worker thread and let
+    the closing handler return immediately."""
+    def _ask():
+        try:
+            if _WINDOW is not None:
+                _WINDOW.evaluate_js(
+                    "window.showCloseConfirm && showCloseConfirm()")
+        except Exception:
+            # Page unreachable: don't trap the user in an unclosable app.
+            _log_startup("close-confirm could not be shown; closing anyway")
+            _shutdown()
+
+    threading.Thread(target=_ask, daemon=True,
+                     name="PDFMakerCloseConfirm").start()
+
+
+def _on_window_closing():
+    """pywebview 'closing' handler (GUI thread). Return True to allow the
+    close, False to keep the window open while the confirm modal shows.
+    Must return fast and never block the GUI thread (see above)."""
+    global _CLOSE_PROMPT_AT
+    if _CLOSE_CONFIRMED.is_set() or _QUIT.is_set():
+        return True
+    now = time.monotonic()
+    with _CLOSE_PROMPT_LOCK:
+        if now - _CLOSE_PROMPT_AT < 1.0:
+            return False  # prompt already on its way; don't stack requests
+        _CLOSE_PROMPT_AT = now
+    _request_close_confirm()
+    return False
 
 
 def _window_geometry(screens=None):
@@ -7695,16 +7765,7 @@ def _run_native_window(url):
             kwargs.pop("x", None); kwargs.pop("y", None)
             _WINDOW = webview.create_window("PDF Maker", url, **kwargs)
         if full:
-            def _on_closing():
-                if _CLOSE_CONFIRMED.is_set() or _QUIT.is_set():
-                    return True
-                try:
-                    _WINDOW.evaluate_js(
-                        "window.showCloseConfirm && showCloseConfirm()")
-                except Exception:
-                    return True
-                return False
-            for event, handler in (("closing", _on_closing),
+            for event, handler in (("closing", _on_window_closing),
                                    ("closed", lambda: threading.Thread(
                                        target=_SERVER.shutdown,
                                        daemon=True).start())):
