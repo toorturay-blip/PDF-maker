@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -3146,12 +3146,42 @@ body.rail #quickPdf::after{content:"⚡";font-size:18px}
 #lbSel{position:absolute;border:1.5px dashed #00c7ff;display:none;z-index:4;pointer-events:none}
 #lbStage.drawmode{cursor:crosshair}
 .toast{transition:opacity .2s,transform .2s}
+
+/* v1.6.1 UI animations: transform/opacity only, no blur/glass */
+.pg-skel{overflow:hidden}
+.pg-skel::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);transform:translateX(-100%);animation:skel 1.2s ease-in-out infinite}
+@keyframes skel{to{transform:translateX(100%)}}
+.toast{animation:tin .28s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes tin{from{opacity:0;transform:translateY(16px) scale(.96)}}
+.toast.out{opacity:0;transform:translateY(10px) scale(.97)}
+.toast .t-check{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#fff;color:#248a3d;font-weight:800;margin-right:7px;animation:checkpop .35s cubic-bezier(.2,1.6,.4,1)}
+@keyframes checkpop{from{transform:scale(0) rotate(-30deg)}to{transform:scale(1) rotate(0)}}
+#tabs{position:relative}
+#tabPill{position:absolute;top:3px;left:3px;height:calc(100% - 6px);background:#fff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);transition:transform .25s cubic-bezier(.2,.9,.25,1),width .25s;pointer-events:none}
+#tabs button{position:relative;z-index:1}
+#tabs button.on{background:transparent;box-shadow:none}
+body.rail #tabPill{display:none}
+.pg-placeholder{animation:snapin .18s cubic-bezier(.2,1.4,.4,1)}
+@keyframes snapin{from{transform:scale(.96);opacity:.4}}
+.pg.snap{animation:snapland .3s cubic-bezier(.2,1.5,.4,1)}
+@keyframes snapland{0%{transform:scale(1.015)}100%{transform:scale(1)}}
+#closeModal{position:fixed;inset:0;z-index:120;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.38)}
+#closeModal.show{display:flex}
+#closeModal .cm-card{background:var(--card,#fff);color:var(--text);border-radius:18px;padding:26px 28px;width:min(380px,90vw);text-align:center;box-shadow:0 24px 64px rgba(0,0,0,.35);animation:cmpop .28s cubic-bezier(.2,1.45,.4,1)}
+@keyframes cmpop{from{opacity:0;transform:scale(.88) translateY(14px)}}
+#closeModal .cm-icon{font-size:40px;animation:checkpop .4s cubic-bezier(.2,1.6,.4,1)}
+#closeModal h3{margin:10px 0 6px;font-size:19px}
+#closeModal p{margin:0 0 18px;color:var(--sub);font-size:14px}
+#closeModal .cm-row{display:flex;gap:10px}
+#closeModal .cm-row .btn{flex:1;padding:12px;font-size:15px}
+#cmYes{background:#d70015;color:#fff;border:0;border-radius:11px;cursor:pointer;font-weight:700}
+#cmNo{background:var(--pri);color:#fff;border:0;border-radius:11px;cursor:pointer;font-weight:700}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.6.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
-  <nav class="seg" id="tabs">
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.6.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
   </nav>
@@ -3365,6 +3395,12 @@ body.rail #quickPdf::after{content:"⚡";font-size:18px}
   <div class="tm-foot" id="tmFoot"></div>
  </div>
 </div>
+<div id="closeModal" role="alertdialog" aria-modal="true" aria-labelledby="cmTitle">
+ <div class="cm-card"><div class="cm-icon">👋</div>
+  <h3 id="cmTitle">Are you trying to close this app?</h3>
+  <p id="cmSub">PDF Maker will close.</p>
+  <div class="cm-row"><button id="cmYes">Yes, close</button><button id="cmNo">No, stay</button></div>
+ </div></div>
 <div id="toasts"></div>
 <script>
 "use strict";
@@ -3463,7 +3499,9 @@ async function api(name, args, timeoutMs) {
   } catch (e) { return { ok: false, error: "Could not reach the app: " + e.message }; }
 }
 function toast(msg, type, ms) {
-  const t = document.createElement("div"); t.className = "toast " + (type || ""); t.textContent = msg;
+  const t = document.createElement("div"); t.className = "toast " + (type || "");
+  if (type === "ok") { const c = document.createElement("span"); c.className = "t-check"; c.textContent = "✓"; t.appendChild(c); }
+  t.appendChild(document.createTextNode(msg));
   $("#toasts").appendChild(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, ms || 2500);
 }
@@ -3494,6 +3532,9 @@ function go(k) {
   const cur = scrollEl[S.tab](); if (cur) S.scroll[S.tab] = cur.scrollTop;
   S.tab = k;
   $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === k));
+  requestAnimationFrame(() => { const b = $("#tabs button.on"), pill = $("#tabPill");
+    if (b && pill) { pill.style.width = b.offsetWidth + "px";
+      pill.style.transform = "translateX(" + (b.offsetLeft - 3) + "px)"; } });
   ["order", "set"].forEach(t => {
     $("#view-" + t).style.display = t === k ? "" : "none";
     $("#side-" + t).style.display = t === k ? "" : "none";
@@ -3838,9 +3879,20 @@ function paintSelection(hitSet) {
     pg.classList.toggle("marquee-hit", !!(hitSet && hitSet.has(i)));
   });
 }
+let _countShown = 0, _countRaf = 0;
+function countUp(el, target, suffix) {
+  cancelAnimationFrame(_countRaf);
+  const from = _countShown, t0 = performance.now(), dur = 350;
+  const step = now => { const k = Math.min(1, (now - t0) / dur);
+    _countShown = Math.round(from + (target - from) * (1 - Math.pow(1 - k, 3)));
+    el.textContent = _countShown + suffix;
+    if (k < 1) _countRaf = requestAnimationFrame(step); };
+  _countRaf = requestAnimationFrame(step);
+}
 function updateBar() {
-  $("#roCount").textContent = S.pdf ? S.items.length + " pages" +
-    (S.selSet.size ? " · " + S.selSet.size + " selected" : "") : "";
+  const suffix = " pages" + (S.selSet.size ? " · " + S.selSet.size + " selected" : "");
+  if (S.pdf && S.items.length !== _countShown) countUp($("#roCount"), S.items.length, suffix);
+  else $("#roCount").textContent = S.pdf ? S.items.length + suffix : "";
   $("#roDirty").textContent = S.building ? "● Building…" : dirty() ? (editsDirty() ? "● Edited — not built yet" : "● Reordered — not built yet")
     : (S.pdf && S.builtSet.has(S.pdf) ? "✓ PDF built" : "");
   $("#roSave").disabled = !S.pdf || S.building;
@@ -4109,7 +4161,7 @@ function startDrag(e, pg, it) {
   const startIdx = idxOfRel(it.rel);
   const startX = e.clientX, startY = e.clientY;
   let active = false, cancelled = false, raf = 0;
-  let lastX = e.clientX, lastY = e.clientY;
+  let lastX = e.clientX, lastY = e.clientY, prevX = e.clientX, tilt = 1.2;
   let group = [], dragged = [], placeholder = null, ghost = null;
   let targetIdx = startIdx;  // insertion index among non-dragged pages
   let frozen = null, moveRaf = 0;  // hitbox rects in CONTENT coords, frozen at drag start
@@ -4140,6 +4192,7 @@ function startDrag(e, pg, it) {
     if (placeholder.parentElement === wrap &&
         (ref ? placeholder.nextSibling === ref : placeholder === wrap.lastChild)) return;
     flip(() => { ref ? wrap.insertBefore(placeholder, ref) : wrap.appendChild(placeholder); });
+    placeholder.classList.remove("snap"); void placeholder.offsetWidth; placeholder.classList.add("snap");
     $(".ph-label", placeholder).textContent =
       "→ Page " + (targetIdx + 1) + (group.length > 1 ? "–" + (targetIdx + group.length) : "");
   }
@@ -4158,7 +4211,9 @@ function startDrag(e, pg, it) {
     if (!ghost) return;
     /* Small ghost offset down-right of the cursor: grab point and the
        drop target underneath stay visible. Transform-only = 60fps. */
-    ghost.style.transform = `translate(${lastX + 16}px,${lastY + 16}px) rotate(1.2deg)`;
+    tilt += (Math.max(-6, Math.min(6, (lastX - prevX) * 0.35)) + 1.2 - tilt) * 0.25;
+    prevX = lastX;
+    ghost.style.transform = `translate(${lastX + 16}px,${lastY + 16}px) rotate(${tilt.toFixed(2)}deg) scale(1.02)`;
   }
   function autoScroll() {
     if (!active) return;
@@ -4239,7 +4294,9 @@ function startDrag(e, pg, it) {
       const first = newItems.indexOf(S.items[group[0]]);
       if (!commit(newItems, { select: group.map((_, k) => first + k), scrollTo: first, flash: true }))
         syncDom();
-      else toast("Moved to page " + (first + 1), "ok", 1500);
+      else { toast("Moved to page " + (first + 1), "ok", 1500);
+        const landed = pageEls.get(S.items[first].rel);
+        if (landed) { landed.classList.remove("snap"); void landed.offsetWidth; landed.classList.add("snap"); } }
     } else syncDom();
   }
   function onUp() { finish(true); }
@@ -5290,12 +5347,25 @@ async function loadSettings(force) {
 }
 
 /* ---------- quit + startup ---------- */
-$("#quitBtn").onclick = async () => {
-  if (dirty() && !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Quit anyway?")) return;
-  if (!confirm("Close PDF Maker?")) return;
-  try { await fetch("/api/pdf_quit", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" }); } catch (_) {}
-  document.body.innerHTML = "<div style='padding:48px;font-family:-apple-system,'Segoe UI',sans-serif'><h2>PDF Maker closed.</h2><p>You can close this window.</p></div>";
+window.showCloseConfirm = function () {
+  $("#cmSub").textContent = dirty()
+    ? "You have unsaved reorder/edits that aren't in a PDF yet."
+    : "PDF Maker will close.";
+  $("#closeModal").classList.add("show");
+  $("#cmNo").focus();
 };
+function hideCloseConfirm() { $("#closeModal").classList.remove("show"); }
+$("#cmNo").onclick = hideCloseConfirm;
+$("#closeModal").addEventListener("click", e => { if (e.target.id === "closeModal") hideCloseConfirm(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("#closeModal").classList.contains("show")) hideCloseConfirm();
+});
+$("#cmYes").onclick = async () => {
+  hideCloseConfirm();
+  try { await fetch("/api/pdf_quit", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" }); } catch (_) {}
+  document.body.innerHTML = "<div style='padding:48px;font-family:-apple-system,Segoe UI,sans-serif'><h2>PDF Maker closed.</h2><p>You can close this window.</p></div>";
+};
+$("#quitBtn").onclick = () => showCloseConfirm();
 (async function init() {
   const r = await api("pdf_config");
   const ui = (r.cfg && r.cfg.ui_state) || {};
@@ -5711,6 +5781,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": False, "error": "Not found."}, 404)
             return
         if m.group(1) == "quit":
+            _CLOSE_CONFIRMED.set()
             self._json({"ok": True})
             threading.Timer(0.3, _shutdown).start()
             return
@@ -5737,6 +5808,7 @@ class Handler(BaseHTTPRequestHandler):
 _SERVER = None
 _WINDOW = None
 _QUIT = threading.Event()
+_CLOSE_CONFIRMED = threading.Event()
 
 
 def _shutdown():
@@ -5844,6 +5916,20 @@ def main(argv=None):
                     "PDF Maker", url, width=w, height=h,
                     min_size=(min_w, min_h))
             # Closing the window shuts the server/app down with it.
+            def _on_closing():
+                # Pop "Are you trying to close this app?" in the UI and
+                # cancel the native close until the user confirms.
+                if _CLOSE_CONFIRMED.is_set() or _QUIT.is_set():
+                    return True
+                try:
+                    _WINDOW.evaluate_js("window.showCloseConfirm && showCloseConfirm()")
+                except Exception:
+                    return True
+                return False
+            try:
+                _WINDOW.events.closing += _on_closing
+            except Exception:
+                pass
             _WINDOW.events.closed += lambda: threading.Thread(
                 target=_SERVER.shutdown, daemon=True).start()
             # Window/taskbar icon: the EXE carries icon.ico embedded by

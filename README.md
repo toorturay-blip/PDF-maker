@@ -1,4 +1,4 @@
-# PDF Maker (standalone) — v1.6.0
+# PDF Maker (standalone) — v1.6.1
 
 ## ⬇ Download the Windows app
 
@@ -6,7 +6,7 @@
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
 
-## Photoshop tools + Quick PDF (v1.6.0)
+## Photoshop tools + Quick PDF (v1.6.1)
 - Lightbox editor: marquee/ellipse/lasso select, magic-wand erase, brush,
   eraser, clone stamp (Alt+click source), text, highlight, redact, rectangle,
   line; brightness/contrast/saturation/sharpness/blur/gamma/levels sliders;
