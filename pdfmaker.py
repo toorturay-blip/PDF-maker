@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,38 +186,41 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.1.2", "date": "2026-12-31", "items": [
+        "No emoji anywhere in the app - clean SVG line icons and plain text only",
+    ]},
     {"version": "2.1.1", "date": "2026-12-31", "items": [
         "QC pass: proper line icons everywhere (no emoji icons), alignment fixes, duplicate-id bug fixed",
     ]},
     {"version": "2.1.0", "date": "2026-12-31", "items": [
-        "✨ Premium redesign — icon rail + panel sidebar, search on top, light & dark navy themes",
-        "🧹 No more 'Failed to remove temporary directory' warning on close/update; old EXEs auto-cleaned",
-        "⚙ Settings grouped with unsaved-changes indicator",
+        " Premium redesign — icon rail + panel sidebar, search on top, light & dark navy themes",
+        " No more 'Failed to remove temporary directory' warning on close/update; old EXEs auto-cleaned",
+        " Settings grouped with unsaved-changes indicator",
     ]},
     {"version": "2.0.2", "date": "2026-12-31", "items": [
-        "🐛 Fixed the app hanging (\"Not Responding\") when closing — "
+        " Fixed the app hanging (\"Not Responding\") when closing — "
         "the close-confirm popup no longer freezes the window",
     ]},
     {"version": "2.0.1", "date": "2026-12-31", "items": [
-        "🪟 Always opens in its own app window — no more silent jump to Chrome/localhost",
-        "🩺 If the window cannot open, you now see why (and a log file is saved)",
+        " Always opens in its own app window — no more silent jump to Chrome/localhost",
+        " If the window cannot open, you now see why (and a log file is saved)",
     ]},
     {"version": "2.0.0", "date": "2026-12-31", "items": [
-        "✨ Premium redesign — design tokens, typography + spacing system",
-        "🧭 Cleaner sidebar, toolbar, cards, buttons and dark theme",
-        "📊 Dashboard stats strip with real clip/PDF counts",
-        "🐛 Breadcrumb no longer shows a misleading 0 pages",
+        " Premium redesign — design tokens, typography + spacing system",
+        " Cleaner sidebar, toolbar, cards, buttons and dark theme",
+        " Dashboard stats strip with real clip/PDF counts",
+        " Breadcrumb no longer shows a misleading 0 pages",
     ]},
     {"version": "1.9.0", "date": "2026-12-31", "items": [
         "◫ Split view — two PDFs side by side with synced scrolling",
-        "📤 Share menu — Email / Google Drive / WhatsApp in one place "
+        " Share menu — Email / Google Drive / WhatsApp in one place "
         "(opens compose only, nothing auto-sends)",
-        "🔌 Plugin / MCP status panel with copy-ready commands",
-        "🚀 Performance mode — animations off, maximum speed",
-        "🤏 Gestures — pinch to zoom, swipe to change page in the editor",
-        "📅 Calendar view of day folders (PDF counts, click to open)",
+        " Plugin / MCP status panel with copy-ready commands",
+        " Performance mode — animations off, maximum speed",
+        " Gestures — pinch to zoom, swipe to change page in the editor",
+        " Calendar view of day folders (PDF counts, click to open)",
         "⭐ Favourite tools bar — pin editor tools (right-click to pin)",
-        "🔄 Check-for-updates button in Settings + this What's-new popup",
+        " Check-for-updates button in Settings + this What's-new popup",
     ]},
     {"version": "1.8.1", "date": "2026-12-31", "items": [
         "Page scrubber rail, category colour dots, build-time estimate",
@@ -232,7 +235,7 @@ CHANGELOG = [
     ]},
     {"version": "1.7.0", "date": "2026-12-31", "items": [
         "Photoshop tools in the editor (select, brush, clone, text, redact…)",
-        "⚡ Quick PDF — All Ready one-click build",
+        " Quick PDF — All Ready one-click build",
     ]},
     {"version": "1.5.0", "date": "2026-12-30", "items": [
         "Duplicate / blur / cut-off detection, one-click report",
@@ -1735,16 +1738,16 @@ def make_updater_powershell(pids, target_exe, new_exe, args=(), log_path=None):
         "# 1) Wait for the app AND the PyInstaller bootloader to exit.",
         "$deadline = (Get-Date).AddSeconds(120)",
         "while ((Get-Date) -lt $deadline) {",
-        "  $alive = @($Pids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })",
-        "  if ($alive.Count -eq 0) { break }",
-        "  Start-Sleep -Milliseconds 400",
+        " $alive = @($Pids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })",
+        " if ($alive.Count -eq 0) { break }",
+        " Start-Sleep -Milliseconds 400",
         "}",
         "Log 'old process(es) exited (or wait timed out)'",
         "# 2) Wait until the EXE file itself is unlocked (retry-open).",
         "function Test-Unlocked($path) {",
-        "  if (-not (Test-Path -LiteralPath $path)) { return $true }",
-        "  try { $fs = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None'); $fs.Close(); return $true }",
-        "  catch { return $false }",
+        " if (-not (Test-Path -LiteralPath $path)) { return $true }",
+        " try { $fs = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None'); $fs.Close(); return $true }",
+        " catch { return $false }",
         "}",
         "$deadline = (Get-Date).AddSeconds(120)",
         "while (-not (Test-Unlocked $Target) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 400 }",
@@ -1752,43 +1755,43 @@ def make_updater_powershell(pids, target_exe, new_exe, args=(), log_path=None):
         "# 3) Swap with backup, retrying the moves while locks clear.",
         "$swapped = $false",
         "for ($i = 0; $i -lt 60 -and -not $swapped; $i++) {",
-        "  try {",
-        "    if (Test-Path -LiteralPath $Bak) { Remove-Item -LiteralPath $Bak -Force -ErrorAction Stop }",
-        "    Move-Item -LiteralPath $Target -Destination $Bak -Force -ErrorAction Stop",
-        "    try {",
-        "      Move-Item -LiteralPath $New -Destination $Target -Force -ErrorAction Stop",
-        "      $swapped = $true",
-        "    } catch {",
-        "      Log ('move new failed: ' + $_.Exception.Message)",
-        "      Move-Item -LiteralPath $Bak -Destination $Target -Force -ErrorAction SilentlyContinue",
-        "      Start-Sleep -Milliseconds 500",
-        "    }",
-        "  } catch { Log ('swap attempt failed: ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 }",
+        " try {",
+        " if (Test-Path -LiteralPath $Bak) { Remove-Item -LiteralPath $Bak -Force -ErrorAction Stop }",
+        " Move-Item -LiteralPath $Target -Destination $Bak -Force -ErrorAction Stop",
+        " try {",
+        " Move-Item -LiteralPath $New -Destination $Target -Force -ErrorAction Stop",
+        " $swapped = $true",
+        " } catch {",
+        " Log ('move new failed: ' + $_.Exception.Message)",
+        " Move-Item -LiteralPath $Bak -Destination $Target -Force -ErrorAction SilentlyContinue",
+        " Start-Sleep -Milliseconds 500",
+        " }",
+        " } catch { Log ('swap attempt failed: ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 }",
         "}",
         "Log ('swapped: ' + $swapped)",
         "# 4) Relaunch + verify the process stays alive; retry up to 3 times.",
         "function Start-App {",
-        "  for ($try = 1; $try -le 3; $try++) {",
-        "    try {",
-        "      if ($AppArgs.Count -gt 0) { $proc = Start-Process -FilePath $Target -ArgumentList $AppArgs -WorkingDirectory $WorkDir -PassThru }",
-        "      else { $proc = Start-Process -FilePath $Target -WorkingDirectory $WorkDir -PassThru }",
-        "      Start-Sleep -Seconds 4",
-        "      if ($proc -and -not $proc.HasExited) { Log ('relaunched ok, pid ' + $proc.Id + ' (try ' + $try + ')'); return $true }",
-        "      Log ('relaunch try ' + $try + ' exited immediately')",
-        "    } catch { Log ('relaunch try ' + $try + ' failed: ' + $_.Exception.Message) }",
-        "    Start-Sleep -Seconds 2",
-        "  }",
-        "  return $false",
+        " for ($try = 1; $try -le 3; $try++) {",
+        " try {",
+        " if ($AppArgs.Count -gt 0) { $proc = Start-Process -FilePath $Target -ArgumentList $AppArgs -WorkingDirectory $WorkDir -PassThru }",
+        " else { $proc = Start-Process -FilePath $Target -WorkingDirectory $WorkDir -PassThru }",
+        " Start-Sleep -Seconds 4",
+        " if ($proc -and -not $proc.HasExited) { Log ('relaunched ok, pid ' + $proc.Id + ' (try ' + $try + ')'); return $true }",
+        " Log ('relaunch try ' + $try + ' exited immediately')",
+        " } catch { Log ('relaunch try ' + $try + ' failed: ' + $_.Exception.Message) }",
+        " Start-Sleep -Seconds 2",
+        " }",
+        " return $false",
         "}",
         "$started = $false",
         "if ($swapped) { $started = Start-App }",
         "if ($swapped -and -not $started -and (Test-Path -LiteralPath $Bak)) {",
-        "  Log 'new build would not start - rolling back to backup'",
-        "  try {",
-        "    Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue",
-        "    Move-Item -LiteralPath $Bak -Destination $Target -Force -ErrorAction Stop",
-        "    $started = Start-App",
-        "  } catch { Log ('rollback failed: ' + $_.Exception.Message) }",
+        " Log 'new build would not start - rolling back to backup'",
+        " try {",
+        " Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue",
+        " Move-Item -LiteralPath $Bak -Destination $Target -Force -ErrorAction Stop",
+        " $started = Start-App",
+        " } catch { Log ('rollback failed: ' + $_.Exception.Message) }",
         "}",
         "if (-not $swapped) { $started = Start-App }  # at least reopen the old app",
         "if ($started -and (Test-Path -LiteralPath $Bak)) { Remove-Item -LiteralPath $Bak -Force -ErrorAction SilentlyContinue }",
@@ -1911,7 +1914,7 @@ class Tool:
             return None
         if pending == APP_VERSION:
             return {"kind": "updated",
-                    "message": f"✅ Updated to v{APP_VERSION} — "
+                    "message": f" Updated to v{APP_VERSION} — "
                                "restart complete."}
         if is_newer(pending):
             return {"kind": "failed",
@@ -2583,7 +2586,7 @@ class Tool:
                     f"{'OK ' if r['ok'] else 'FAIL'}  {r['name']} — "
                     f"{r['pages']} page(s), {r['size'] / 1048576:.2f} MB, {r['secs']}s")
                 if not r["ok"]:
-                    lines.append(f"      {r['msg']}")
+                    lines.append(f" {r['msg']}")
             lines += ["",
                       f"Duplicates: {dup.get('duplicate_groups', 0)} group(s), "
                       f"{dup.get('extra_copies', 0)} extra copy/copies",
@@ -3474,11 +3477,11 @@ body.rail .seg button{font-size:0;padding:8px 2px}
 body.rail .seg button .ic{width:19px;height:19px}
 body.rail .pathrow{justify-content:center}
 body.rail #dayBrowse{font-size:0;padding:7px 10px}
-body.rail #dayBrowse::after{content:"📁";font-size:15px}
+body.rail #dayBrowse::after{content:"";font-size:15px}
 body.rail .pdf-item{justify-content:center;padding:9px 4px}
 body.rail .pdf-item .meta{font-size:11.5px;font-weight:650}
 body.rail #sideFoot .btn{font-size:0;padding:10px 4px}
-body.rail #sidePrimary::after{content:"💾";font-size:16px}
+body.rail #sidePrimary::after{content:"";font-size:16px}
 body.rail #quitBtn::after{content:"⏻";font-size:16px}
 body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86vw);z-index:65;box-shadow:0 18px 50px rgba(0,0,0,.28)}
 @media (min-width:2000px){#shell{grid-template-columns:340px minmax(0,1fr)}}
@@ -3500,7 +3503,7 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
 #quickBar{height:6px;border-radius:99px;background:rgba(118,118,128,.25);overflow:hidden;display:none}
 #quickFill{height:100%;width:0;background:#0071e3;border-radius:99px;transition:width .25s ease}
 body.rail #quickPdf{font-size:0;padding:12px 4px}
-body.rail #quickPdf::after{content:"⚡";font-size:18px}
+body.rail #quickPdf::after{content:"";font-size:18px}
 .ps-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .ps-grid .btn{width:auto;margin:0;padding:8px 2px;font-size:16px}
 #lbPanel input[type=color]{width:44px;height:30px;border:0;background:none;padding:0;cursor:pointer}
@@ -3782,7 +3785,7 @@ input,select,textarea{vertical-align:middle}
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.1.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.1.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -3804,13 +3807,13 @@ input,select,textarea{vertical-align:middle}
     </div>
   </div>
   <div id="sideFoot">
-    <button id="quickPdf" title="Quick PDF Maker: build ALL category PDFs for this day in one click">⚡ Quick PDF — All Ready</button>
+    <button id="quickPdf" title="Quick PDF Maker: build ALL category PDFs for this day in one click"> Quick PDF — All Ready</button>
     <div id="quickBar"><div id="quickFill"></div></div>
-    <button class="btn pri" id="sidePrimary" title="Save PDF">💾 Save PDF</button>
+    <button class="btn pri" id="sidePrimary" title="Save PDF"> Save PDF</button>
     <div id="uiRow">
-      <button class="btn" id="themeBtn" title="Dark / light">🌙</button>
+      <button class="btn" id="themeBtn" title="Dark / light"></button>
       <input type="color" id="accentPick" value="#0071e3" title="Accent colour">
-      <button class="btn" id="soundBtn" title="Soft sounds on/off">🔊</button>
+      <button class="btn" id="soundBtn" title="Soft sounds on/off"></button>
       <button class="btn" id="cmdBtn" title="Command palette (Ctrl+K)">⌘K</button>
     </div>
     <div id="densityRow"><span>Density</span><input type="range" id="density" min="60" max="140" value="100"></div>
@@ -3840,7 +3843,7 @@ input,select,textarea{vertical-align:middle}
         <button class="btn small" id="roBottom" title="Send selected to bottom (B)">⤓ Bottom</button>
         <select id="roSort" title="Sort helpers (undoable)">
           <option value="">Sort…</option>
-          <option value="importance">★ Importance (edotco/GP first)</option>
+          <option value="importance"> Importance (edotco/GP first)</option>
           <option value="news">Newspaper order</option>
           <option value="name">Filename A–Z</option>
           <option value="rev">Reverse current</option>
@@ -3855,19 +3858,19 @@ input,select,textarea{vertical-align:middle}
       <div class="sep"></div>
       <div class="grp">
         <div class="mode-seg" id="roMode" title="Viewer mode">
-          <button data-m="list">☰ Pages</button><button data-m="grid">▦ Grid</button>
+          <button data-m="list"> Pages</button><button data-m="grid">▦ Grid</button>
         </div>
         <label>Zoom <select id="roZoom">
           <option value="50">50%</option><option value="75">75%</option>
           <option value="100" selected>Fit</option></select></label>
-        <button class="btn pri small" id="roReport" title="Quick PDF Maker: build every category PDF for this day + summary">⚡ Quick PDF</button>
+        <button class="btn pri small" id="roReport" title="Quick PDF Maker: build every category PDF for this day + summary"> Quick PDF</button>
         <button class="btn small" id="roDup" title="Find duplicate images in this PDF">⧉ Duplicates</button>
-        <button class="btn small" id="roQuality" title="Blur + cut-off headline check for this PDF">🔍 Quality</button>
-        <button class="btn small" id="roEditPdf" title="Edit a built PDF: reorder / delete / rotate / merge pages">✎ Edit PDF</button>
+        <button class="btn small" id="roQuality" title="Blur + cut-off headline check for this PDF"> Quality</button>
+        <button class="btn small" id="roEditPdf" title="Edit a built PDF: reorder / delete / rotate / merge pages"> Edit PDF</button>
         <button class="btn small" id="roClear" title="Clear dashboard (files are not deleted)">Clear</button>
         <button class="btn small" id="roReset" title="Back to built-in newspaper order (undoable)">Default order</button>
         <button class="btn small" id="roOpen" title="Open the OutputPDF folder">Open Output</button>
-        <button class="btn pri small" id="roSave" title="Build this PDF in the order on screen (Ctrl+S)">💾 Save PDF</button>
+        <button class="btn pri small" id="roSave" title="Build this PDF in the order on screen (Ctrl+S)"> Save PDF</button>
         <button class="btn small" id="roKeysBtn" title="Keyboard shortcuts">⌨</button>
       </div>
     </div>
@@ -3918,27 +3921,27 @@ input,select,textarea{vertical-align:middle}
   <button class="btn small" id="lbFit">Fit</button>
   <button class="btn small" id="lb100">100%</button>
   <button class="btn small" id="lbNext" title="Next page (→)">Next ›</button>
-  <button class="btn small" id="lbClose" title="Close (Esc)">✕ Close</button>
+  <button class="btn small" id="lbClose" title="Close (Esc)"> Close</button>
  </div>
  <div id="lbBody">
   <div id="lbStage"><div id="lbCanvas"><img id="lbImg" alt="">
     <canvas id="lbDraw"></canvas><div id="lbSel"></div><div id="lbCrop"></div></div></div>
   <div id="lbPanel">
    <h4>Tool</h4>
-   <button class="btn small on" id="lbToolView">👁 View / zoom</button>
-   <button class="btn small" id="lbToolCrop">✂ Crop</button>
+   <button class="btn small on" id="lbToolView"> View / zoom</button>
+   <button class="btn small" id="lbToolCrop"> Crop</button>
    <button class="btn small" id="lbToolPad">▭ Padding</button>
    <h4>Photoshop tools</h4>
    <div class="ps-grid" id="psGrid">
     <button class="btn small" data-ps="marquee" title="Rectangle select (M)">▭</button>
     <button class="btn small" data-ps="ellipse" title="Ellipse select">◯</button>
-    <button class="btn small" data-ps="lasso" title="Free-hand select (L)">➰</button>
-    <button class="btn small" data-ps="wand" title="Magic wand erase (W) — click colour area">🪄</button>
-    <button class="btn small" data-ps="draw" title="Brush draw (B)">🖌</button>
-    <button class="btn small" data-ps="erase" title="Eraser brush (E)">🧽</button>
+    <button class="btn small" data-ps="lasso" title="Free-hand select (L)"></button>
+    <button class="btn small" data-ps="wand" title="Magic wand erase (W) — click colour area"></button>
+    <button class="btn small" data-ps="draw" title="Brush draw (B)"></button>
+    <button class="btn small" data-ps="erase" title="Eraser brush (E)"></button>
     <button class="btn small" data-ps="clone" title="Clone stamp (S) — Alt+click source, then paint">⎘</button>
     <button class="btn small" data-ps="text" title="Text (T)">T</button>
-    <button class="btn small" data-ps="highlight" title="Highlight box (H)">🖍</button>
+    <button class="btn small" data-ps="highlight" title="Highlight box (H)"></button>
     <button class="btn small" data-ps="redact" title="Redact black box (R)">■</button>
     <button class="btn small" data-ps="rect" title="Rectangle outline">▢</button>
     <button class="btn small" data-ps="line" title="Line">╱</button>
@@ -3993,7 +3996,7 @@ input,select,textarea{vertical-align:middle}
    <button class="btn pri" id="lbApply">Apply edit</button>
    <button class="btn" id="lbCancel">Cancel</button>
    <button class="btn" id="lbRemove" style="display:none">Remove edit</button>
-   <button class="btn" id="lbDelete" style="color:#c00;border-color:#e5b4b4">🗑 Delete image</button>
+   <button class="btn" id="lbDelete" style="color:#c00;border-color:#e5b4b4"> Delete image</button>
   </div>
  </div>
  <div id="lbStrip" title="Mini-map: click a page"></div>
@@ -4001,13 +4004,13 @@ input,select,textarea{vertical-align:middle}
 <div id="toolModal" role="dialog" aria-modal="true">
  <div class="tm-card">
   <div class="tm-head"><h3 id="tmTitle"></h3>
-   <button class="btn small" id="tmClose">✕ Close</button></div>
+   <button class="btn small" id="tmClose"> Close</button></div>
   <div class="tm-body" id="tmBody"></div>
   <div class="tm-foot" id="tmFoot"></div>
  </div>
 </div>
 <div id="closeModal" role="alertdialog" aria-modal="true" aria-labelledby="cmTitle">
- <div class="cm-card"><div class="cm-icon">👋</div>
+ <div class="cm-card"><div class="cm-icon"></div>
   <h3 id="cmTitle">Are you trying to close this app?</h3>
   <p id="cmSub">PDF Maker will close.</p>
   <div class="cm-row"><button id="cmYes">Yes, close</button><button id="cmNo">No, stay</button></div>
@@ -4118,7 +4121,7 @@ async function api(name, args, timeoutMs) {
 }
 function toast(msg, type, ms) {
   const t = document.createElement("div"); t.className = "toast " + (type || "");
-  if (type === "ok") { const c = document.createElement("span"); c.className = "t-check"; c.textContent = "✓"; t.appendChild(c); }
+  if (type === "ok") { const c = document.createElement("span"); c.className = "t-check"; c.textContent = ""; t.appendChild(c); }
   t.appendChild(document.createTextNode(msg));
   $("#toasts").appendChild(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, ms || 2500);
@@ -4158,7 +4161,7 @@ function go(k) {
     $("#side-" + t).style.display = t === k ? "" : "none";
   });
   const prim = $("#sidePrimary");
-  prim.textContent = k === "order" ? "💾 Save PDF" : "💾 Save settings";
+  prim.textContent = k === "order" ? " Save PDF" : " Save settings";
   prim.disabled = k === "order" ? (!S.pdf || S.building) : false;
   const view = $("#view-" + k);
   view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter");
@@ -4177,7 +4180,7 @@ async function loadDays() {
   const r = await api("pdf_days");
   S.days = r.days || []; S.base = r.base || ""; S.today = r.today || ""; S.todayExists = !!r.today_exists; S.todayChecked = r.today_checked || [];
   $("#pdDays").innerHTML = S.days.length
-    ? S.days.map(d => `<button class="chip${d.path === S.path ? " ok" : ""}" data-p="${esc(d.path)}" title="${esc(d.path)}">${esc(d.label)}${d.pdf ? " · PDF ✓" : ""}</button>`).join("")
+    ? S.days.map(d => `<button class="chip${d.path === S.path ? " ok" : ""}" data-p="${esc(d.path)}" title="${esc(d.path)}">${esc(d.label)}${d.pdf ? " · PDF " : ""}</button>`).join("")
     : '<span class="sub">No day folders found under ' + esc(S.base) + "</span>";
   $$("#pdDays .chip").forEach(b => b.onclick = () => setPath(b.dataset.p, true));
 }
@@ -4228,12 +4231,12 @@ async function poll() {
       if (ev.ev === "report_done") {
         S.reporting = false; S.building = false;
         $("#quickPdf").disabled = false;
-        $("#quickPdf").textContent = "⚡ Quick PDF — All Ready ✓";
+        $("#quickPdf").textContent = " Quick PDF — All Ready ";
         $("#quickFill").style.width = "100%"; ring(100); confetti(); ding();
         setTimeout(() => { $("#quickBar").style.display = "none";
-          $("#quickPdf").textContent = "⚡ Quick PDF — All Ready"; }, 2500);
-        $("#roSave").textContent = "💾 Save PDF";
-        $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
+          $("#quickPdf").textContent = " Quick PDF — All Ready"; }, 2500);
+        $("#roSave").textContent = " Save PDF";
+        $("#sidePrimary").textContent = S.tab === "order" ? " Save PDF" : " Save settings";
         (ev.results || []).forEach(r => { if (r.ok) S.builtSet.add(r.name); });
         toast(ev.msg + (ev.summary ? " · " + ev.summary : "") +
           " · duplicates " + (ev.duplicates || 0) + ", blurry " + (ev.blurry || 0) +
@@ -4245,22 +4248,22 @@ async function poll() {
         if (S.reporting) {  // one-click report: more PDFs still coming
           if (ev.ok) S.builtSet.add(ev.pdf);
           S.quickDone = (S.quickDone || 0) + 1;
-          $("#quickPdf").textContent = "⚡ Building " + S.quickDone + "/" +
+          $("#quickPdf").textContent = " Building " + S.quickDone + "/" +
             (S.quickTotal || "?") + " PDFs…";
           $("#quickFill").style.width =
             Math.round(100 * S.quickDone / Math.max(1, S.quickTotal || 1)) + "%";
           ring(Math.round(100 * S.quickDone / Math.max(1, S.quickTotal || 1)));
-          $("#roSave").textContent = "⚡ Quick PDF…";
+          $("#roSave").textContent = " Quick PDF…";
           renderPdfList(); updateBar();
           return;
         }
         S.building = false;
-        $("#roSave").textContent = "💾 Save PDF";
-        $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
+        $("#roSave").textContent = " Save PDF";
+        $("#sidePrimary").textContent = S.tab === "order" ? " Save PDF" : " Save settings";
         if (ev.ok) {
           S.builtSet.add(ev.pdf);
           if (wasMine && ev.pdf === S.pdf) { S.loaded = S.buildOrder; S.builtEdits = S.buildEdits; }
-          toast("PDF saved ✓ " + ev.msg + " (" + ev.secs + "s)", "ok", 3500);
+          toast("PDF saved  " + ev.msg + " (" + ev.secs + "s)", "ok", 3500);
           ring(100); confetti(); ding();
           if (wasMine && ev.pdf === S.pdf) flashPages(selectedIndices());
           loadDays();
@@ -4391,7 +4394,7 @@ async function loadPlan() {
     if (ct) ct.onclick = async () => {
       ct.disabled = true; ct.textContent = "Creating…";
       const x = await api("pdf_create_today");
-      if (x.ok && x.path) { toast("Today's folder ready ✓", "ok", 2000); await loadDays(); setPath(x.path, true); }
+      if (x.ok && x.path) { toast("Today's folder ready ", "ok", 2000); await loadDays(); setPath(x.path, true); }
       else { toast(x.error || "Could not create folder", "error", 4500); ct.disabled = false; ct.textContent = "Create today's folder"; }
     };
     pageEls.clear();
@@ -4410,9 +4413,9 @@ function renderPdfList() {
   $("#roPdfs").innerHTML = S.plan.length ? S.plan.map((p, i) =>
     `<button class="pdf-item${p.name === S.pdf ? " on" : ""}" style="--i:${i}" data-n="${esc(p.name)}" title="${esc(p.name)}">
        <span class="nm">${esc(shortName(p.name))}</span>
-       ${S.builtSet.has(p.name) ? '<span class="custom" title="PDF built this session">✓</span>' : ""}
-       <span class="meta">${p.images.length}p</span><span class="pin${(S.pinned||[]).includes(p.name)?" on":""}" data-pin="${esc(p.name)}" title="Pin">📌</span></button>`).join("")
-    : '<div class="empty-art"><div class="big">📭</div><p>No PDFs from this folder — check Categories / Blacklist.</p></div>';
+       ${S.builtSet.has(p.name) ? '<span class="custom" title="PDF built this session"></span>' : ""}
+       <span class="meta">${p.images.length}p</span><span class="pin${(S.pinned||[]).includes(p.name)?" on":""}" data-pin="${esc(p.name)}" title="Pin"></span></button>`).join("")
+    : '<div class="empty-art"><div class="big"></div><p>No PDFs from this folder — check Categories / Blacklist.</p></div>';
   $$("#roPdfs .pdf-item").forEach(b => b.onclick = () => {
     if (b.dataset.n === S.pdf) return;
     if (S.building) { toast("Wait — a PDF is building", "warn", 2000); return; }
@@ -4458,7 +4461,7 @@ function buildPages() {
           <button class="btn" data-a="up" title="Move up (↑)">▲</button>
           <button class="btn" data-a="down" title="Move down (↓)">▼</button>
           <button class="btn" data-a="bottom" title="Send to bottom (B)">⤓</button>
-          <button class="btn" data-a="delete" title="Delete image (Del)" style="color:#c00">🗑</button>
+          <button class="btn" data-a="delete" title="Delete image (Del)" style="color:#c00"></button>
           <input class="pg-send" type="number" min="1" placeholder="→ #" title="Send this page to position… (Enter)">
         </span>
       </div>
@@ -4472,7 +4475,7 @@ function buildPages() {
     wirePage(pg, it);
   });
   wrap.appendChild(frag);
-  if (!S.items.length) wrap.innerHTML = '<div class="empty-art"><div class="big">📰</div><h3>No pages here yet</h3><p>Pick a PDF on the left, or choose a day folder with clippings.</p></div>';
+  if (!S.items.length) wrap.innerHTML = '<div class="empty-art"><div class="big"></div><h3>No pages here yet</h3><p>Pick a PDF on the left, or choose a day folder with clippings.</p></div>';
   applyMode(); syncDom(); observeImages(); renderStrip();
   requestAnimationFrame(sizeAllHitboxes);
 }
@@ -4518,7 +4521,7 @@ function updateBar() {
   if (S.pdf && S.items.length !== _countShown) countUp($("#roCount"), S.items.length, suffix);
   else $("#roCount").textContent = S.pdf ? S.items.length + suffix : "";
   $("#roDirty").textContent = S.building ? "● Building…" : dirty() ? (editsDirty() ? "● Edited — not built yet" : "● Reordered — not built yet")
-    : (S.pdf && S.builtSet.has(S.pdf) ? "✓ PDF built" : "");
+    : (S.pdf && S.builtSet.has(S.pdf) ? " PDF built" : "");
   $("#roSave").disabled = !S.pdf || S.building;
   if (S.tab === "order") $("#sidePrimary").disabled = !S.pdf || S.building;
   $("#roReset").disabled = !S.pdf;
@@ -4612,7 +4615,7 @@ function startLoadImg(pg) {
       if (!$(".pg-err", pg)) {
         const er = document.createElement("div");
         er.className = "pg-err";
-        er.innerHTML = "<div>⚠ Could not load this page image.</div>";
+        er.innerHTML = "<div> Could not load this page image.</div>";
         const b = document.createElement("button");
         b.className = "btn small"; b.textContent = "Retry";
         b.onclick = ev => { ev.stopPropagation(); er.remove(); img.dataset.state = ""; loadImg(pg); };
@@ -5102,7 +5105,7 @@ $("#roSort").onchange = () => {
     const sorted = S.items.map((it, k) => [importanceScore(it), k, it])
       .sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(x => x[2]);
     if (commit(sorted, { select: [0], scrollTo: 0 }))
-      toast("★ Important news on top — edotco/GP/Beximco/ASK/United first (undoable)", "ok", 2600);
+      toast(" Important news on top — edotco/GP/Beximco/ASK/United first (undoable)", "ok", 2600);
     else toast("Already in importance order", "", 1600);
   } else if (v === "news") resetOrder();
 };
@@ -5192,7 +5195,7 @@ async function runDuplicates() {
   r.groups.forEach(g => g.extras.forEach(rel => S.dupRels.add(rel)));
   syncDom();
   if (!r.groups.length) {
-    $("#tmBody").innerHTML = "<p>✅ No duplicates in this PDF (" +
+    $("#tmBody").innerHTML = "<p> No duplicates in this PDF (" +
       r.scanned + " pages scanned).</p>";
     return;
   }
@@ -5212,7 +5215,7 @@ async function runDuplicates() {
     selectRels(r.groups[+b.dataset.sel].extras); closeToolModal();
   });
   $("#tmFoot").innerHTML =
-    '<button class="btn pri" id="tmDelExtras">🗑 Delete all ' + allExtras.length +
+    '<button class="btn pri" id="tmDelExtras"> Delete all ' + allExtras.length +
     ' extra copies</button><span class="sub">Moves to trash — Ctrl+Z undo.</span>';
   $("#tmDelExtras").onclick = async () => {
     closeToolModal();
@@ -5247,7 +5250,7 @@ async function runQuality() {
             " " + x.blur_score + "</span>") + cut +
         ' <button class="btn small" data-go="' + esc(x.rel) + '">View</button></div>';
     }).join("")
-    : "<p>✅ All pages sharp, no cut-off headlines found.</p>") +
+    : "<p> All pages sharp, no cut-off headlines found.</p>") +
     '<p class="sub">Blur score: higher = sharper (&lt;160 blurry, &lt;400 soft). ' +
     "Cut-off % = how much of that edge has ink touching it. " +
     "Check flagged pages before deleting — a photo touching the edge can look like cut text.</p>";
@@ -5270,10 +5273,10 @@ async function runReport() {
         : " — important news on top, strongest context first") +
       " and write a summary into OutputPDF.")) return;
   S.building = true; S.reporting = true; S.quickTotal = n; S.quickDone = 0;
-  $("#roSave").textContent = "⚡ Quick PDF…";
-  $("#sidePrimary").textContent = "⚡ Quick PDF…";
+  $("#roSave").textContent = " Quick PDF…";
+  $("#sidePrimary").textContent = " Quick PDF…";
   $("#quickPdf").disabled = true;
-  $("#quickPdf").textContent = "⚡ Building 0/" + n + " PDFs…";
+  $("#quickPdf").textContent = " Building 0/" + n + " PDFs…";
   $("#quickBar").style.display = "block"; $("#quickFill").style.width = "4%";
   updateBar();
   const r = await api("pdf_report_all", { path: S.path,
@@ -5282,14 +5285,14 @@ async function runReport() {
                        edits: S.edits } : null }, 60000);
   if (!r.ok) {
     S.building = false; S.reporting = false;
-    $("#roSave").textContent = "💾 Save PDF";
-    $("#sidePrimary").textContent = "💾 Save PDF";
+    $("#roSave").textContent = " Save PDF";
+    $("#sidePrimary").textContent = " Save PDF";
     $("#quickPdf").disabled = false;
-    $("#quickPdf").textContent = "⚡ Quick PDF — All Ready";
+    $("#quickPdf").textContent = " Quick PDF — All Ready";
     $("#quickBar").style.display = "none";
     toast(r.error || "Could not start report", "error", 4500);
     updateBar();
-  } else toast("⚡ Building " + r.pdfs + " PDFs (" + r.pages + " pages)…", "ok", 3000);
+  } else toast(" Building " + r.pdfs + " PDFs (" + r.pages + " pages)…", "ok", 3000);
 }
 /* ---- edit a built PDF ---- */
 const EP = { name: "", pages: [], pdfs: [] };
@@ -5301,7 +5304,7 @@ async function runEditPdf() {
   EP.pdfs = r.pdfs;
   if (!EP.pdfs.length) {
     $("#tmBody").innerHTML = "<p>No built PDFs in OutputPDF yet — " +
-      "Save PDF or ⚡ Report first, then edit it here.</p>";
+      "Save PDF or  Report first, then edit it here.</p>";
     return;
   }
   EP.name = (S.pdf && EP.pdfs.some(x => x.name === S.pdf)) ? S.pdf : EP.pdfs[0].name;
@@ -5333,7 +5336,7 @@ function epRender() {
       '<button class="btn small" data-ep="down" data-i="' + i + '" title="Move down">▼</button>' +
       '<button class="btn small" data-ep="rot" data-i="' + i + '" title="Rotate 90°">⟳</button>' +
       '<button class="btn small" data-ep="dup" data-i="' + i + '" title="Duplicate page">⧉</button>' +
-      '<button class="btn small" data-ep="del" data-i="' + i + '" title="Delete page" style="color:#c00">🗑</button></div>'
+      '<button class="btn small" data-ep="del" data-i="' + i + '" title="Delete page" style="color:#c00"></button></div>'
     ).join("") +
     '<div class="tm-row"><span>Merge</span><select id="epMerge" class="grow">' + opts +
     '</select><button class="btn small" id="epMergeBtn">＋ Add its pages</button></div>';
@@ -5360,7 +5363,7 @@ function epRender() {
     epRender();
   });
   $("#tmFoot").innerHTML =
-    '<button class="btn pri" id="epSaveCopy">💾 Save as edited copy</button>' +
+    '<button class="btn pri" id="epSaveCopy"> Save as edited copy</button>' +
     '<button class="btn" id="epOverwrite">Overwrite original</button>' +
     '<span class="sub">Overwrite keeps a .bak backup.</span>';
   const save = async mode => {
@@ -5370,7 +5373,7 @@ function epRender() {
       pages: EP.pages.map(pg => ({ doc: pg.doc, src: pg.src, rotate: pg.rotate })),
       mode }, 120000);
     if (!r.ok) { toast(r.error || "Edit failed", "error", 5000); return; }
-    toast("✎ Saved " + r.name + " — " + r.pages + " page(s)" +
+    toast(" Saved " + r.name + " — " + r.pages + " page(s)" +
       (r.backup ? " · backup " + r.backup : ""), "ok", 4500);
     closeToolModal(); loadDays();
   };
@@ -5396,8 +5399,8 @@ async function savePdf() {
     order: S.items.map(i => i.rel), edits: S.edits });
   if (!r.ok) {
     S.building = false;
-    $("#roSave").textContent = "💾 Save PDF";
-    $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
+    $("#roSave").textContent = " Save PDF";
+    $("#sidePrimary").textContent = S.tab === "order" ? " Save PDF" : " Save settings";
     toast(r.error || "Could not build PDF", "error", 4000);
     updateBar();
   }
@@ -5759,7 +5762,7 @@ $("#psUndo").onclick = () => { if (!LB.undo.length) return;
 $("#psRedo").onclick = () => { if (!LB.redo.length) return;
   LB.undo.push(lbSnapshot()); lbRestore(LB.redo.pop()); };
 function psSelAction(k) {
-  if (!LB.sel) { toast("Select an area first (▭ / ◯ / ➰)", "warn", 2200); return; }
+  if (!LB.sel) { toast("Select an area first (▭ / ◯ / )", "warn", 2200); return; }
   lbPushUndo();
   LB.ann.push(Object.assign({}, LB.sel, { k, color: $("#psColor").value,
     size: +$("#psSize").value }));
@@ -5932,7 +5935,7 @@ async function loadSettings(force) {
     <div class="card"><h4>Updates</h4>
       <p class="sub" style="margin-top:0">PDF Maker v2.1.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
       <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.1.0")}</p>
-      <button class="btn small" id="cUpd">🔄 Check for updates</button>
+      <button class="btn small" id="cUpd"> Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
    </div>
@@ -5953,7 +5956,7 @@ async function loadSettings(force) {
     if (!confirm("Reset PDF settings to defaults?")) return;
     await api("pdf_config_reset"); S.settingsLoaded = false; await loadSettings(true);
     S.planPath = ""; loadDays(); loadPlan();
-    toast("Reset ✓", "ok", 1500);
+    toast("Reset ", "ok", 1500);
   };
   $("#cSave").onclick = async () => {
     const parse = t => { const o = {}; lines(t).forEach(l => { const i = l.indexOf("="); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }); return o; };
@@ -5966,7 +5969,7 @@ async function loadSettings(force) {
       combined_groups: grp, group_only: lines($("#cGo").value), blacklist: lines($("#cBl").value),
       base_root: $("#cBase").value.trim() };
     const x = await api("pdf_config_save", { cfg });
-    toast(x.ok ? "Saved ✓" : "Could not save", x.ok ? "ok" : "error", 2000);
+    toast(x.ok ? "Saved " : "Could not save", x.ok ? "ok" : "error", 2000);
     if (x.ok) { const d=$("#setDirty"); if(d) d.classList.remove("show"); }
     if (x.ok) { S.planPath = ""; loadDays(); loadPlan(); }
   };
@@ -6000,27 +6003,27 @@ function crumb(){ const el=$("#crumb"); if(!el) return;
  const day=(S.path||"").split(/[\\/]/).filter(Boolean).pop()||"";
  const total=(S.plan||[]).reduce((a,p)=>a+((p.images||[]).length),0);
  const count=S.pdf?S.items.length+" pages":(total?total+" clips · "+(S.plan||[]).length+" PDFs":"Pick a PDF");
- el.innerHTML=`<span>🏠 ${esc(day)}</span><span>›</span><span><b>${esc(S.pdf?shortName(S.pdf):"Reorder")}</b></span><span>›</span><span>${count}</span>`; }
+ el.innerHTML=`<span> ${esc(day)}</span><span>›</span><span><b>${esc(S.pdf?shortName(S.pdf):"Reorder")}</b></span><span>›</span><span>${count}</span>`; }
 setInterval(crumb,1200);
 $("#themeBtn").onclick=()=>{ const dark=!document.body.classList.contains("dark");
  document.body.classList.toggle("dark",dark); document.body.classList.toggle("light",!dark);
- $("#themeBtn").textContent=dark?"☀️":"🌙"; savePrefs(); };
+ $("#themeBtn").innerHTML=_svgIcon(dark?"\u{2600}\u{FE0F}":"\u{1F319}"); savePrefs(); };
 $("#accentPick").oninput=e=>{ document.documentElement.style.setProperty("--pri",e.target.value);
  document.documentElement.style.setProperty("--pri-h",e.target.value); };
 $("#accentPick").onchange=savePrefs;
-$("#soundBtn").onclick=()=>{ S.sound=!S.sound; $("#soundBtn").textContent=S.sound?"🔊":"🔇"; if(S.sound)ding(); savePrefs(); };
+$("#soundBtn").onclick=()=>{ S.sound=!S.sound; $("#soundBtn").innerHTML=_svgIcon(S.sound?"\u{1F50A}":"\u{1F507}"); if(S.sound)ding(); savePrefs(); };
 $("#density").oninput=e=>{ S.density=+e.target.value; applyMode(); };
 $("#density").onchange=savePrefs;
 const _applyMode=applyMode;
 applyMode=function(){ _applyMode(); const w=$("#roPages"),k=(S.density||100)/100;
  w.style.setProperty("--zoomw",((S.zoom===50?430:S.zoom===75?630:860)*k)+"px");
  w.style.setProperty("--col",((S.zoom===50?170:S.zoom===75?230:300)*k)+"px"); };
-const CMDS=[["⚡ Quick PDF — All Ready",()=>$("#quickPdf").click()],
- ["💾 Save PDF",()=>$("#roSave").click()],["⚙ Settings",()=>go("set")],
- ["↩ Reorder",()=>go("order")],["🌙 Dark / light",()=>$("#themeBtn").click()],
- ["▦ Grid mode",()=>{S.mode="grid";applyMode();}],["☰ List mode",()=>{S.mode="list";applyMode();}],
- ["⧉ Duplicates",()=>$("#roDup").click()],["🔍 Quality check",()=>$("#roQuality").click()],
- ["✎ Edit PDF",()=>$("#roEditPdf").click()],["⌨ Shortcuts",()=>$("#keysOverlay").classList.add("show")],
+const CMDS=[[" Quick PDF — All Ready",()=>$("#quickPdf").click()],
+ [" Save PDF",()=>$("#roSave").click()],[" Settings",()=>go("set")],
+ ["↩ Reorder",()=>go("order")],[" Dark / light",()=>$("#themeBtn").click()],
+ ["▦ Grid mode",()=>{S.mode="grid";applyMode();}],[" List mode",()=>{S.mode="list";applyMode();}],
+ ["⧉ Duplicates",()=>$("#roDup").click()],[" Quality check",()=>$("#roQuality").click()],
+ [" Edit PDF",()=>$("#roEditPdf").click()],["⌨ Shortcuts",()=>$("#keysOverlay").classList.add("show")],
  ["⏻ Quit",()=>showCloseConfirm()]];
 function openCmd(){ $("#cmdPal").classList.add("show"); $("#cmdInput").value=""; drawCmd(""); $("#cmdInput").focus(); }
 function drawCmd(q){ const list=CMDS.filter(c=>c[0].toLowerCase().includes(q.toLowerCase()));
@@ -6135,15 +6138,15 @@ const css=document.createElement("style");css.textContent=`
 const bar=document.createElement("div");bar.id="v18Bar";
 bar.innerHTML=`
  <button class="fchip on" data-f="all">All</button>
- <button class="fchip" data-f="blur">🌫 Blurry</button>
+ <button class="fchip" data-f="blur"> Blurry</button>
  <button class="fchip" data-f="dup">⧉ Duplicate</button>
- <button class="fchip" data-f="cut">✂ Cut-off</button>
- <button class="fchip" data-f="edited">✎ Edited</button>
- <button class="fchip" data-f="sel">✓ Selected</button>
+ <button class="fchip" data-f="cut"> Cut-off</button>
+ <button class="fchip" data-f="edited"> Edited</button>
+ <button class="fchip" data-f="sel"> Selected</button>
  <span class="sep" style="width:1px;align-self:stretch;background:var(--border)"></span>
- <button class="btn small" id="v18Rename" title="Batch rename selected (or all) clips with a pattern">🏷 Rename</button>
- <button class="btn small" id="v18Hist" title="History — recent actions, undo list">🕘 History</button>
- <button class="btn small" id="v18Tour" title="Replay the quick tour">🎓 Tour</button>
+ <button class="btn small" id="v18Rename" title="Batch rename selected (or all) clips with a pattern"> Rename</button>
+ <button class="btn small" id="v18Hist" title="History — recent actions, undo list"> History</button>
+ <button class="btn small" id="v18Tour" title="Replay the quick tour"> Tour</button>
  <span id="statsBar"></span>`;
 $("#roBar").after(bar);
 
@@ -6154,9 +6157,9 @@ function drawHist(){const el=$("#histList");if(!el)return;
  el.innerHTML=HIST.length?HIST.map((h,i)=>`<div class="hist-row${i===histPtr?" cur":""}"><span>${i===histPtr?"●":"○"}</span><span>${esc(h.label)}</span><span class="t">${h.at.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</span></div>`).reverse().join("")
  :'<p class="sub" style="padding:8px">No actions yet — reorder, edit or delete a page.</p>';}
 const hist=document.createElement("div");hist.id="histPanel";
-hist.innerHTML=`<h3>🕘 History</h3><div style="display:flex;gap:6px;padding:0 16px 8px">
+hist.innerHTML=`<h3> History</h3><div style="display:flex;gap:6px;padding:0 16px 8px">
  <button class="btn small" id="histUndo">↩ Undo</button><button class="btn small" id="histRedo">↪ Redo</button>
- <button class="btn small" id="histClose" style="margin-left:auto">✕</button></div><div id="histList"></div>`;
+ <button class="btn small" id="histClose" style="margin-left:auto"></button></div><div id="histList"></div>`;
 document.body.appendChild(hist);
 $("#v18Hist").onclick=()=>{drawHist();hist.classList.toggle("show");};
 $("#histClose").onclick=()=>hist.classList.remove("show");
@@ -6208,7 +6211,7 @@ function applyFilterQuiet(){if(curFilter==="all")return;
 /* ---------- compact list mode (grid/list toggle+) ---------- */
 const seg=$("#roMode");
 if(seg&&!seg.querySelector('[data-m="compact"]')){
- const b=document.createElement("button");b.dataset.m="compact";b.textContent="☰ Compact";b.title="Compact list";
+ const b=document.createElement("button");b.dataset.m="compact";b.textContent=" Compact";b.title="Compact list";
  seg.appendChild(b);b.onclick=()=>setMode("compact");}
 const _setMode=setMode;setMode=function(m){if(m===S.mode)return;S.mode=m;persistUI();applyMode();
  const sel=S.items[S.sel];if(sel){const el=pageEls.get(sel.rel);if(el)el.scrollIntoView({block:"center"});}};
@@ -6238,7 +6241,7 @@ function patternName(pat,it,i,total){const paper=(it.source.split("/").pop()||""
 $("#v18Rename").onclick=()=>{
  if(!S.items.length){toast("Open a PDF first","warn",1800);return;}
  const targets=renameTargets();
- openToolModal("🏷 Batch rename — "+targets.length+" clip(s)",
+ openToolModal(" Batch rename — "+targets.length+" clip(s)",
   `<p class="sub">Pattern tokens: <b>{paper}</b> <b>{page}</b> (01, 02…) <b>{n}</b> <b>{date}</b> <b>{name}</b> <b>{pdf}</b>. Extension is kept. Files are renamed on disk.</p>
    <div class="tm-row"><input id="rnPat" class="grow" value="{paper}, Page-{page}, Date-{date}" style="flex:1;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"></div>
    <div id="rnPrev" style="max-height:38vh;overflow:auto;font-size:13px"></div>`,
@@ -6259,7 +6262,7 @@ $("#v18Rename").onclick=()=>{
   const newEdits={};Object.entries(S.edits).forEach(([k,v])=>newEdits[(map.get(k)||{}).new_rel||k]=v);S.edits=newEdits;
   S.loaded=S.items.map(i=>i.rel).join("\n");closeToolModal();buildPages();updateBar();
   logHist("Batch rename "+r.renamed.length+" file(s)");
-  toast("Renamed "+r.renamed.length+" file(s) ✓","ok",3000);};};
+  toast("Renamed "+r.renamed.length+" file(s) ","ok",3000);};};
 
 /* ---------- right-click context menu ---------- */
 const ctx=document.createElement("div");ctx.id="ctxMenu";document.body.appendChild(ctx);
@@ -6271,13 +6274,13 @@ document.addEventListener("contextmenu",e=>{
  if(!S.selSet.has(i))select(i);
  const it=S.items[i];
  ctx.innerHTML=`
-  <button data-a="open">👁 Open / edit — page ${i+1}</button>
+  <button data-a="open"> Open / edit — page ${i+1}</button>
   <button data-a="top">⤒ Send to top</button><button data-a="bottom">⤓ Send to bottom</button>
   <button data-a="up">▲ Move up</button><button data-a="down">▼ Move down</button><div class="sep"></div>
-  <button data-a="rename">🏷 Batch rename…</button>
-  <button data-a="copy">📋 Copy filename</button>
-  <button data-a="hist">🕘 History</button><div class="sep"></div>
-  <button data-a="del" style="color:#c00">🗑 Delete image</button>`;
+  <button data-a="rename"> Batch rename…</button>
+  <button data-a="copy"> Copy filename</button>
+  <button data-a="hist"> History</button><div class="sep"></div>
+  <button data-a="del" style="color:#c00"> Delete image</button>`;
  ctx.style.left=Math.min(innerWidth-230,e.clientX)+"px";
  ctx.style.top=Math.min(innerHeight-340,e.clientY)+"px";ctx.classList.add("show");
  ctx.querySelectorAll("button").forEach(b=>b.onclick=()=>{hideCtx();const a=b.dataset.a;
@@ -6291,7 +6294,7 @@ document.addEventListener("contextmenu",e=>{
 
 /* ---------- drag from Explorer ---------- */
 const veil=document.createElement("div");veil.id="dropVeil";
-veil.textContent="📥 Drop images to add them here";document.body.appendChild(veil);
+veil.textContent=" Drop images to add them here";document.body.appendChild(veil);
 let dragDepth=0;
 addEventListener("dragenter",e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes("Files")){dragDepth++;veil.classList.add("show");}});
 addEventListener("dragleave",()=>{if(--dragDepth<=0){dragDepth=0;veil.classList.remove("show");}});
@@ -6314,7 +6317,7 @@ addEventListener("drop",async e=>{e.preventDefault();dragDepth=0;veil.classList.
    const ordered=keepOrder.map(r=>byRel.get(r)).filter(Boolean);
    S.items.filter(i=>!keepOrder.includes(i.rel)).forEach(i=>ordered.push(i));
    S.items=ordered;buildPages();updateBar();}
-  toast("Added "+added+" image(s) ✓","ok",3000);}});
+  toast("Added "+added+" image(s) ","ok",3000);}});
 
 /* ---------- editor: zoom slider, fit modes, compare ---------- */
 const lbPanel=$("#lbPanel");
@@ -6390,9 +6393,9 @@ const _loadPlan=loadPlan;loadPlan=async function(){await _loadPlan();
 
 /* ---------- onboarding tour (first time) ---------- */
 const TOUR=[
- ["#quickPdf","⚡ Quick PDF","One click builds ALL category PDFs for the day, important news on top."],
+ ["#quickPdf"," Quick PDF","One click builds ALL category PDFs for the day, important news on top."],
  ["#roPdfs","Pick a PDF","Choose a category on the left, then drag pages to reorder. Right-click a page for more actions."],
- ["#v18Bar","Filter + rename","Chips show only blurry / duplicate / cut-off pages. 🏷 Rename renames clips with a pattern."],
+ ["#v18Bar","Filter + rename","Chips show only blurry / duplicate / cut-off pages.  Rename renames clips with a pattern."],
  ["#roSearch","Search","Type a filename or newspaper name — Enter jumps to the next match."],
  ["#sidePrimary","Save PDF","Builds this PDF in the order on screen. Your reorder auto-saves — even after a crash."]];
 let tourIdx=0;
@@ -6403,14 +6406,14 @@ function endTour(){veil2.classList.remove("show");card.style.display="none";
  $$(".tour-hl").forEach(e=>e.classList.remove("tour-hl"));
  api("pdf_ui_save",{ui:{onboarded:1}});if(capturedUI)capturedUI.onboarded=1;}
 function showTourStep(){$$(".tour-hl").forEach(e=>e.classList.remove("tour-hl"));
- if(tourIdx>=TOUR.length){endTour();toast("You're ready ✓ Ctrl+K opens every command","ok",3500);return;}
+ if(tourIdx>=TOUR.length){endTour();toast("You're ready  Ctrl+K opens every command","ok",3500);return;}
  const [sel,title,body]=TOUR[tourIdx];const el=$(sel);
  veil2.classList.add("show");card.style.display="";
  card.innerHTML=`<h3>${title}</h3><p>${body}</p>
   <div style="display:flex;gap:8px;margin-top:16px;align-items:center">
    <span class="sub">${tourIdx+1} / ${TOUR.length}</span>
    <button class="btn small" id="tourSkip" style="margin-left:auto">Skip</button>
-   <button class="btn pri small" id="tourNext">${tourIdx===TOUR.length-1?"Done ✓":"Next →"}</button></div>`;
+   <button class="btn pri small" id="tourNext">${tourIdx===TOUR.length-1?"Done ":"Next →"}</button></div>`;
  if(el){el.classList.add("tour-hl");const r=el.getBoundingClientRect();
   card.style.left=Math.max(12,Math.min(innerWidth-360,r.left))+"px";
   card.style.top=Math.max(12,Math.min(innerHeight-230,r.bottom+14))+"px";}
@@ -6504,13 +6507,13 @@ const _syncDom=syncDom;syncDom=function(){_syncDom();markRail();};
 
 /* focus mode */
 const fx=document.createElement("button");fx.id="focusExit";fx.className="btn pri small";
-fx.textContent="✕ Exit focus (F)";document.body.appendChild(fx);
+fx.textContent=" Exit focus (F)";document.body.appendChild(fx);
 function setFocus(on){document.body.classList.toggle("focus",on);
- toast(on?"🎯 Focus mode — press F to exit":"Focus mode off","",1600);
+ toast(on?" Focus mode — press F to exit":"Focus mode off","",1600);
  requestAnimationFrame(sizeAllHitboxes);}
 fx.onclick=()=>setFocus(false);
 const focusBtn=document.createElement("button");focusBtn.className="btn small";
-focusBtn.textContent="🎯 Focus";focusBtn.title="Focus mode (F) — hide sidebar + toolbars";
+focusBtn.textContent=" Focus";focusBtn.title="Focus mode (F) — hide sidebar + toolbars";
 focusBtn.onclick=()=>setFocus(true);
 const histBtn=$("#v18Hist");if(histBtn)histBtn.after(focusBtn);
 document.addEventListener("keydown",e=>{
@@ -6521,29 +6524,29 @@ document.addEventListener("keydown",e=>{
 const row=document.createElement("div");
 row.style.cssText="display:flex;gap:6px;flex-wrap:wrap;align-items:center";
 row.innerHTML=`
- <button class="btn small" id="autoDarkBtn" title="Follow Windows dark/light">🌓 Auto</button>
+ <button class="btn small" id="autoDarkBtn" title="Follow Windows dark/light"> Auto</button>
  <label style="font-size:12px;color:var(--sub)">A<input type="range" id="fontSize" min="13" max="20" value="16" style="width:64px;vertical-align:middle"></label>
- <button class="btn small" id="thumbQBtn" title="Thumbnail quality: fast (small) / sharp (bigger)">🖼 Fast</button>`;
+ <button class="btn small" id="thumbQBtn" title="Thumbnail quality: fast (small) / sharp (bigger)"> Fast</button>`;
 const dens=$("#densityRow");if(dens)dens.after(row);
 let autoDark=localStorage.getItem("pm_auto_dark")==="1";
 const mq=matchMedia("(prefers-color-scheme: dark)");
 function applyAutoDark(){if(!autoDark)return;
  document.body.classList.toggle("dark",mq.matches);
  document.body.classList.toggle("light",!mq.matches);
- $("#themeBtn").textContent=mq.matches?"☀️":"🌙";}
+ $("#themeBtn").textContent=mq.matches?"":"";}
 if(mq.addEventListener)mq.addEventListener("change",applyAutoDark);
 function drawAuto(){$("#autoDarkBtn").classList.toggle("pri",autoDark);
- $("#autoDarkBtn").textContent=autoDark?"🌓 Auto ✓":"🌓 Auto";}
+ $("#autoDarkBtn").textContent=autoDark?" Auto ":" Auto";}
 $("#autoDarkBtn").onclick=()=>{autoDark=!autoDark;
  localStorage.setItem("pm_auto_dark",autoDark?"1":"0");drawAuto();applyAutoDark();
- toast(autoDark?"Following Windows theme 🌓":"Auto-dark off","ok",1800);};
+ toast(autoDark?"Following Windows theme ":"Auto-dark off","ok",1800);};
 drawAuto();applyAutoDark();
 const fs0=+localStorage.getItem("pm_font_size")||16;
 document.documentElement.style.setProperty("--fs",fs0+"px");$("#fontSize").value=fs0;
 $("#fontSize").oninput=e=>{document.documentElement.style.setProperty("--fs",e.target.value+"px");
  localStorage.setItem("pm_font_size",e.target.value);};
 let thumbSharp=localStorage.getItem("pm_thumb_sharp")==="1";
-function drawThumbQ(){$("#thumbQBtn").textContent=thumbSharp?"🖼 Sharp":"🖼 Fast";
+function drawThumbQ(){$("#thumbQBtn").textContent=thumbSharp?" Sharp":" Fast";
  $("#thumbQBtn").classList.toggle("pri",thumbSharp);}
 drawThumbQ();
 $("#thumbQBtn").onclick=()=>{thumbSharp=!thumbSharp;
@@ -6609,7 +6612,7 @@ body.perf .pg-skel::after{display:none!important}
 `; document.head.appendChild(css);
 
 function copyText(t, msg){
-  const done = () => toast(msg || "Copied ✓", "ok", 1800);
+  const done = () => toast(msg || "Copied ", "ok", 1800);
   if (navigator.clipboard && navigator.clipboard.writeText)
     navigator.clipboard.writeText(t).then(done, () => fallbackCopy(t, done));
   else fallbackCopy(t, done);
@@ -6636,11 +6639,11 @@ function applyPerf(on, quiet){
   localStorage.setItem("pm_perf", perfOn ? "1" : "0");
   api("pdf_ui_save", { ui: { perf_mode: perfOn ? 1 : 0 } });
   const b = $("#v19Perf");
-  if (b) { b.textContent = perfOn ? "🚀 Perf ✓" : "🚀 Perf";
+  if (b) { b.textContent = perfOn ? " Perf " : " Perf";
            b.classList.toggle("pri", perfOn); }
   const sw = $("#v19PerfSet"); if (sw) sw.checked = perfOn;
   if (!quiet) toast(perfOn
-    ? "🚀 Performance mode ON — animations off, fast thumbnails"
+    ? " Performance mode ON — animations off, fast thumbnails"
     : "Performance mode off", "ok", 2200);
 }
 const _confetti19 = confetti;
@@ -6675,16 +6678,16 @@ function barBtn(id, label, title){
   return b;
 }
 barBtn("v19Split", "◫ Split", "Split view — two PDFs side by side");
-barBtn("v19Share", "📤 Share", "Share a built PDF — Email / Drive / WhatsApp");
-barBtn("v19Cal", "📅 Calendar", "Calendar view of day folders");
-barBtn("v19Mcp", "🔌 MCP", "Plugin / MCP status panel");
-barBtn("v19Perf", "🚀 Perf", "Performance mode — animations off, max speed");
+barBtn("v19Share", " Share", "Share a built PDF — Email / Drive / WhatsApp");
+barBtn("v19Cal", " Calendar", "Calendar view of day folders");
+barBtn("v19Mcp", " MCP", "Plugin / MCP status panel");
+barBtn("v19Perf", " Perf", "Performance mode — animations off, max speed");
 $("#v19Perf").onclick = () => applyPerf(!perfOn);
 applyPerf(perfOn, true);
 const uiRow = $("#uiRow");
 if (uiRow) {
   const ab = document.createElement("button");
-  ab.className = "btn"; ab.id = "v19AboutBtn"; ab.textContent = "ℹ️";
+  ab.className = "btn"; ab.id = "v19AboutBtn"; ab.textContent = "ℹ";
   ab.title = "About PDF Maker / What's new";
   ab.onclick = () => openAbout(false);
   uiRow.appendChild(ab);
@@ -6786,7 +6789,7 @@ $("#v19Split").onclick = openSplit;
 /* ---------- 4. share menu: mail / Drive / WhatsApp, no auto-send ---------- */
 async function openShare(){
   if (!S.path) { toast("Open a day folder first", "warn", 2200); return; }
-  openToolModal("📤 Share PDF",
+  openToolModal(" Share PDF",
     '<p class="sub">Loading built PDFs…</p>',
     '<button class="btn" id="shClose0">Close</button>');
   $("#shClose0").onclick = closeToolModal;
@@ -6794,10 +6797,10 @@ async function openShare(){
   const pdfs = (r && r.pdfs) || [];
   if (!pdfs.length) {
     $("#tmBody").innerHTML = `<p>No built PDF in this day's <b>OutputPDF</b> yet.</p>
-      <p class="sub">Build one first — 💾 Save PDF for the open category, or ⚡ Quick PDF for all of them — then share it here.</p>`;
+      <p class="sub">Build one first —  Save PDF for the open category, or  Quick PDF for all of them — then share it here.</p>`;
     $("#tmFoot").innerHTML =
-      '<button class="btn pri" id="shSave">💾 Save PDF</button>' +
-      '<button class="btn" id="shQuick">⚡ Quick PDF</button>' +
+      '<button class="btn pri" id="shSave"> Save PDF</button>' +
+      '<button class="btn" id="shQuick"> Quick PDF</button>' +
       '<button class="btn" id="shClose">Close</button>';
     $("#shClose").onclick = closeToolModal;
     $("#shSave").onclick = () => { closeToolModal(); savePdf(); };
@@ -6812,15 +6815,15 @@ async function openShare(){
       </select></div>
     <p class="sub" id="shInfo">…</p>
     <div class="share-grid">
-      <button class="btn" id="shMail">✉️ Email</button>
-      <button class="btn" id="shDrive">☁️ Google Drive</button>
-      <button class="btn" id="shWhats">💬 WhatsApp</button>
-      <button class="btn" id="shShow">📁 Show file</button>
-      <button class="btn" id="shCopyMsg">📋 Copy message</button>
-      <button class="btn" id="shCopyPath">📋 Copy file path</button>
+      <button class="btn" id="shMail"> Email</button>
+      <button class="btn" id="shDrive"> Google Drive</button>
+      <button class="btn" id="shWhats"> WhatsApp</button>
+      <button class="btn" id="shShow"> Show file</button>
+      <button class="btn" id="shCopyMsg"> Copy message</button>
+      <button class="btn" id="shCopyPath"> Copy file path</button>
     </div>
     <p class="sub"><b>Nothing is sent automatically.</b> Each button only opens
-    the compose / share window — attach the PDF there (📁 Show file makes it
+    the compose / share window — attach the PDF there ( Show file makes it
     easy to drag in), check it, and press Send yourself.</p>
     <div class="v19-row"><input class="v19-code" id="shPath" readonly>
       <button class="btn small" id="shFolder">Open Output folder</button></div>`;
@@ -6845,14 +6848,14 @@ async function openShare(){
   $("#shMail").onclick = async () => { if (!need()) return;
     await openUrl("mailto:?subject=" + encodeURIComponent(cur.subject) +
                   "&body=" + encodeURIComponent(cur.body));
-    toast("✉️ Mail compose opened — attach the PDF, then Send", "ok", 4200); };
+    toast(" Mail compose opened — attach the PDF, then Send", "ok", 4200); };
   $("#shDrive").onclick = async () => { if (!need()) return;
     await openUrl("https://drive.google.com/drive/my-drive");
-    toast("☁️ Drive opened — upload the PDF there (📁 Show file to find it)", "ok", 4200); };
+    toast(" Drive opened — upload the PDF there ( Show file to find it)", "ok", 4200); };
   $("#shWhats").onclick = async () => { if (!need()) return;
     await openUrl("https://wa.me/?text=" +
                   encodeURIComponent(cur.whatsapp_text));
-    toast("💬 WhatsApp opened — attach the PDF in the chat, then Send", "ok", 4200); };
+    toast(" WhatsApp opened — attach the PDF in the chat, then Send", "ok", 4200); };
   $("#shShow").onclick = async () => { if (!need()) return;
     const x = await api("pdf_open", { path: cur.path });
     if (!x.ok) toast(x.error || "Could not show file", "error", 3500); };
@@ -6860,9 +6863,9 @@ async function openShare(){
     const x = await api("pdf_open", { path: cur.folder });
     if (!x.ok) toast(x.error || "Could not open folder", "error", 3500); };
   $("#shCopyMsg").onclick = () => { if (need())
-    copyText(cur.subject + "\n\n" + cur.body, "Message copied ✓"); };
+    copyText(cur.subject + "\n\n" + cur.body, "Message copied "); };
   $("#shCopyPath").onclick = () => { if (need())
-    copyText(cur.path, "File path copied ✓"); };
+    copyText(cur.path, "File path copied "); };
 }
 $("#v19Share").onclick = openShare;
 
@@ -6872,7 +6875,7 @@ function openCalendar(){
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth() + 1;
   const m = (S.path || "").match(/(\d{2})-(\d{2})-(\d{4})/);
   if (m) { calM = +m[2]; calY = +m[3]; }
-  openToolModal("📅 Calendar — day folders",
+  openToolModal(" Calendar — day folders",
     '<div id="calWrap"><p class="sub">Loading…</p></div>',
     '<button class="btn" id="calToday" style="margin-right:auto">Today</button>' +
     '<button class="btn pri" id="calClose">Close</button>');
@@ -6923,7 +6926,7 @@ async function drawCal(){
     } else if (b.dataset.today === "1") {
       const x = await api("pdf_create_today");
       if (x.ok && x.path) {
-        toast("Today's folder ready ✓", "ok", 2000);
+        toast("Today's folder ready ", "ok", 2000);
         closeToolModal(); await loadDays(); setPath(x.path, true);
       } else toast(x.error || "Could not create folder", "error", 4000);
     } else toast("No day folder for " + b.dataset.date, "warn", 2400);
@@ -6933,7 +6936,7 @@ $("#v19Cal").onclick = openCalendar;
 
 /* ---------- 6. plugin / MCP status panel ---------- */
 async function openMcp(){
-  openToolModal("🔌 Plugin / MCP status",
+  openToolModal(" Plugin / MCP status",
     '<p class="sub">Checking…</p>',
     '<button class="btn pri" id="mcpClose0">Close</button>');
   $("#mcpClose0").onclick = closeToolModal;
@@ -6944,7 +6947,7 @@ async function openMcp(){
     `<div class="v19-row"><b style="min-width:170px">${esc(t.name)}</b>
      <span class="grow sub">${esc(t.description)}</span></div>`).join("");
   const plugins = (r.plugins || []).length
-    ? r.plugins.map(p => `<div class="v19-row"><span class="grow">🧩 ${esc(p.name)}</span>
+    ? r.plugins.map(p => `<div class="v19-row"><span class="grow"> ${esc(p.name)}</span>
         <span class="sub">${Math.max(1, Math.round(p.size / 1024))} KB · detected</span></div>`).join("")
     : '<p class="sub">No plugin files detected yet.</p>';
   $("#tmBody").innerHTML = `
@@ -6960,7 +6963,7 @@ async function openMcp(){
     <div class="v19-row"><span style="min-width:120px">Claude Code</span>
       <input class="v19-code" id="mcpClaude" readonly value="${esc(r.claude_command)}">
       <button class="btn small" id="mcpCopyClaude">Copy</button></div>
-    <h4 style="margin:16px 0 4px">🧩 Plugins</h4>
+    <h4 style="margin:16px 0 4px"> Plugins</h4>
     ${plugins}
     <p class="sub">Plugin folder: ${esc(r.plugin_dir)}<br>
     Files there are <b>detected and listed only — never auto-run</b>, for safety.</p>
@@ -6969,12 +6972,12 @@ async function openMcp(){
       <div style="max-height:34vh;overflow-y:auto;margin-top:6px">${tools}</div>
     </details>`;
   $("#tmFoot").innerHTML =
-    '<button class="btn" id="mcpOpenPlugins">📁 Open plugin folder</button>' +
+    '<button class="btn" id="mcpOpenPlugins"> Open plugin folder</button>' +
     '<button class="btn pri" id="mcpClose">Done</button>';
   $("#mcpClose").onclick = closeToolModal;
-  $("#mcpCopyCmd").onclick = () => copyText(r.command, "MCP command copied ✓");
+  $("#mcpCopyCmd").onclick = () => copyText(r.command, "MCP command copied ");
   $("#mcpCopyClaude").onclick = () =>
-    copyText(r.claude_command, "Claude Code command copied ✓");
+    copyText(r.claude_command, "Claude Code command copied ");
   $("#mcpOpenPlugins").onclick = async () => {
     const x = await api("pdf_open", { path: r.plugin_dir });
     if (!x.ok) toast(x.error || "Could not open plugin folder", "error", 3500);
@@ -6994,17 +6997,17 @@ async function openAbout(auto){
   ).join("");
   const updMsg = r && r.update && r.update.message
     ? `<p class="sub" id="aboutUpd">${esc(r.update.message)}</p>` : "";
-  openToolModal(auto ? "🎉 What's new in PDF Maker v" + v : "ℹ️ About PDF Maker", `
+  openToolModal(auto ? " What's new in PDF Maker v" + v : "ℹ About PDF Maker", `
     <div style="text-align:center;margin-bottom:8px">
       <img src="${APP_ICON}" alt="" style="width:64px;height:64px;border-radius:15px">
       <h3 style="margin:8px 0 2px">PDF Maker v${esc(v)}</h3>
       <p class="sub" style="margin:0">Reorder news pages → Save PDF.
       Updates itself automatically — no manual downloads.</p>
     </div>${updMsg}${entries}`,
-    '<button class="btn" id="aboutCheck">🔄 Check for updates</button>' +
+    '<button class="btn" id="aboutCheck"> Check for updates</button>' +
     '<button class="btn" id="aboutRepo">GitHub repo</button>' +
     '<button class="btn pri" id="aboutClose">' +
-    (auto ? "Got it ✓" : "Close") + "</button>");
+    (auto ? "Got it " : "Close") + "</button>");
   $("#aboutClose").onclick = closeToolModal;
   $("#aboutCheck").onclick = () => {
     checkUpdates(true);
@@ -7023,13 +7026,13 @@ function injectSettings19(){
     <p class="sub" style="margin-top:0">PDF Maker v${APP_V} — split view,
     share menu, calendar, gestures, favourite tools.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn small" id="v19Check">🔄 Check for updates</button>
-      <button class="btn small" id="v19About">ℹ️ About / What's new</button>
-      <button class="btn small" id="v19McpSet">🔌 Plugin / MCP status</button>
-      <button class="btn small" id="v19CalSet">📅 Calendar</button>
+      <button class="btn small" id="v19Check"> Check for updates</button>
+      <button class="btn small" id="v19About">ℹ About / What's new</button>
+      <button class="btn small" id="v19McpSet"> Plugin / MCP status</button>
+      <button class="btn small" id="v19CalSet"> Calendar</button>
     </div>
     <label class="switch-row" style="margin-top:10px">
-      <span>🚀 Performance mode (animations off, max speed)</span>
+      <span> Performance mode (animations off, max speed)</span>
       <span class="switch"><input type="checkbox" id="v19PerfSet">
       <span class="track"></span></span></label>`;
   grid.appendChild(card);
@@ -7048,17 +7051,17 @@ loadSettings = async function(force){
 
 /* ---------- 12. favourite tools bar (pin editor tools) ---------- */
 const FAV_DEFS = [
-  ["view","👁 View","#lbToolView"],["crop","✂ Crop","#lbToolCrop"],
+  ["view"," View","#lbToolView"],["crop"," Crop","#lbToolCrop"],
   ["pad","▭ Pad","#lbToolPad"],
   ["marquee","▭ Select",'[data-ps="marquee"]'],
   ["ellipse","◯ Ellipse",'[data-ps="ellipse"]'],
-  ["lasso","➰ Lasso",'[data-ps="lasso"]'],
-  ["wand","🪄 Wand",'[data-ps="wand"]'],
-  ["draw","🖌 Brush",'[data-ps="draw"]'],
-  ["erase","🧽 Eraser",'[data-ps="erase"]'],
+  ["lasso"," Lasso",'[data-ps="lasso"]'],
+  ["wand"," Wand",'[data-ps="wand"]'],
+  ["draw"," Brush",'[data-ps="draw"]'],
+  ["erase"," Eraser",'[data-ps="erase"]'],
   ["clone","⎘ Clone",'[data-ps="clone"]'],
   ["text","T Text",'[data-ps="text"]'],
-  ["highlight","🖍 Highlight",'[data-ps="highlight"]'],
+  ["highlight"," Highlight",'[data-ps="highlight"]'],
   ["redact","■ Redact",'[data-ps="redact"]'],
   ["rect","▢ Rect",'[data-ps="rect"]'],
   ["line","╱ Line",'[data-ps="line"]'],
@@ -7067,7 +7070,7 @@ const FAV_DEFS = [
   ["rotL","⟲ Rot","#psRotL"],["rotR","⟳ Rot","#psRotR"],
   ["flipH","⇋ Flip","#psFlipH"],["flipV","⇅ Flip","#psFlipV"],
   ["compare","◐ Compare","#lbCmpBtn"],["fit","Fit","#lbFit"],
-  ["apply","✓ Apply","#lbApply"],["delete","🗑 Delete","#lbDelete"],
+  ["apply"," Apply","#lbApply"],["delete"," Delete","#lbDelete"],
 ];
 let favs = null;
 try { favs = JSON.parse(localStorage.getItem("pm_fav_tools") || "null"); }
@@ -7079,7 +7082,7 @@ const favWrap = document.createElement("div");
 favWrap.id = "favWrap";
 favWrap.innerHTML = `<h4>⭐ Favourite tools</h4><div id="favBar"></div>
   <button class="btn small" id="favPin" style="width:100%;margin-top:8px">
-  📌 Pin current tool</button>
+   Pin current tool</button>
   <p class="fav-hint">Right-click any editor tool to pin / unpin it.
   Right-click a favourite to remove it. Pinch to zoom, swipe ◀ ▶ for pages.</p>`;
 if (lbPanel19) lbPanel19.prepend(favWrap);
@@ -7201,12 +7204,12 @@ drawFavs();
 try {
   CMDS.push(
     ["◫ Split view", () => openSplit()],
-    ["📤 Share PDF", () => openShare()],
-    ["📅 Calendar", () => openCalendar()],
-    ["🔌 Plugin / MCP status", () => openMcp()],
-    ["🚀 Performance mode", () => applyPerf(!perfOn)],
-    ["ℹ️ About / What's new", () => openAbout(false)],
-    ["🔄 Check for updates", () => checkUpdates(true)]);
+    [" Share PDF", () => openShare()],
+    [" Calendar", () => openCalendar()],
+    [" Plugin / MCP status", () => openMcp()],
+    [" Performance mode", () => applyPerf(!perfOn)],
+    ["ℹ About / What's new", () => openAbout(false)],
+    [" Check for updates", () => checkUpdates(true)]);
 } catch(_){}
 const ko = $("#keysOverlay p");
 if (ko) ko.innerHTML +=
@@ -7242,10 +7245,10 @@ setTimeout(async () => {
   S.zoom = [50, 75, 100].includes(+ui.zoom) ? +ui.zoom : 100;
   $("#roZoom").value = String(S.zoom);
   S.mode = ["grid","compact"].includes(ui.mode) ? ui.mode : "list";
-  if (ui.theme) { document.body.classList.add(ui.theme); $("#themeBtn").textContent = ui.theme==="dark"?"☀️":"🌙"; }
+  if (ui.theme) { document.body.classList.add(ui.theme); $("#themeBtn").textContent = ui.theme==="dark"?"":""; }
   if (ui.accent) { document.documentElement.style.setProperty("--pri",ui.accent); $("#accentPick").value=ui.accent; }
   if (ui.density) { S.density=+ui.density; $("#density").value=S.density; }
-  if (ui.sound===0) { S.sound=false; $("#soundBtn").textContent="🔇"; }
+  if (ui.sound===0) { S.sound=false; $("#soundBtn").textContent=""; }
   try { S.pinned=JSON.parse(ui.pinned||"[]"); S.recent=JSON.parse(ui.recent||"[]"); } catch(_){}
   if (ui.rail) document.body.classList.add("rail");
   if (ui.last_pdf) S.pdf = ui.last_pdf;
@@ -7267,41 +7270,41 @@ const _ss=$("#sideSearch"); if(_ss) _ss.onclick=openCmd;
 
 /* v2.1.1: replace emoji icons with clean SVG line icons */
 const _ICON_PATHS={
-"💾":'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',
-"⚡":'<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/>',
-"🗑":'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
-"🌙":'<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
-"☀️":'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
-"🔊":'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
-"🔇":'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="m16 9 6 6M22 9l-6 6"/>',
-"🔍":'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
-"🔄":'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5"/>',
-"📁":'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-"📅":'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+"\u{1F4BE}":'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',
+"\u{26A1}":'<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/>',
+"\u{1F5D1}":'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+"\u{1F319}":'<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
+"":'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
+"\u{1F50A}":'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
+"\u{1F507}":'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="m16 9 6 6M22 9l-6 6"/>',
+"":'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+"\u{1F504}":'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5"/>',
+"\u{1F4C1}":'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+"":'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
 "⭐":'<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z"/>',
-"📌":'<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v8"/>',
-"👁":'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/>',
-"✂️":'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8 20 19M8.5 16 20 5"/>',
-"🏷":'<path d="M3 12V4h8l9 9-8 8-9-9z"/><circle cx="7.5" cy="8.5" r="1.4"/>',
-"🕘":'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
-"📋":'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0M9 11h6M9 15h6"/>',
-"📤":'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
-"🔌":'<path d="M9 3v6M15 3v6M6 9h12v3a6 6 0 0 1-12 0zM12 18v3"/>',
-"🚀":'<path d="M12 15c5-4 7-9 7-13-4 0-9 2-13 7l-2 6 6-2z"/><circle cx="14" cy="9" r="2"/><path d="M5 15c-2 1-3 4-3 6 2 0 5-1 6-3"/>',
-"🎯":'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
-"🖼":'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 3 3 3-3 5 5"/>',
-"🌓":'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
-"💬":'<path d="M4 5h16v11H9l-5 4z"/>',
-"✉️":'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
-"☁️":'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 12a3.5 3.5 0 0 0 1 6z"/>',
-"🎓":'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 12 1.5 12 0v-5M22 9v6"/>',
-"🧩":'<path d="M9 4a2 2 0 1 1 4 0h6v6a2 2 0 1 0 0 4v6h-6a2 2 0 1 0-4 0H3v-6a2 2 0 1 0 0-4V4z"/>',
-"🪄":'<path d="m5 19 11-11M15 4l.6 1.8L17.5 6l-1.9.6L15 8.5l-.6-1.9L12.5 6l1.9-.2zM20 10l.4 1.2L21.6 11.6l-1.2.4L20 13.2l-.4-1.2-1.2-.4 1.2-.4z"/>',
-"🖌":'<path d="m14 5 5 5L10 19H5v-5zM12 7l5 5"/>',
-"🧽":'<rect x="4" y="9" width="16" height="10" rx="3"/><path d="M8 13h.01M12 16h.01M16 13h.01"/>',
-"🖍":'<path d="m5 19 1-4L16 5l3 3L9 18zM14 7l3 3"/>',
-"🌫":'<path d="M4 10h13M6 14h14M4 18h11"/>',
-"👋":'<path d="M8 12V6a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-4l-1.6-3A1.6 1.6 0 0 1 4 10.5L6 13"/>'
+"\u{1F4CC}":'<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v8"/>',
+"\u{1F441}":'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/>',
+"":'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8 20 19M8.5 16 20 5"/>',
+"\u{1F3F7}":'<path d="M3 12V4h8l9 9-8 8-9-9z"/><circle cx="7.5" cy="8.5" r="1.4"/>',
+"":'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+"":'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0M9 11h6M9 15h6"/>',
+"\u{1F4E4}":'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+"\u{1F50C}":'<path d="M9 3v6M15 3v6M6 9h12v3a6 6 0 0 1-12 0zM12 18v3"/>',
+"\u{1F680}":'<path d="M12 15c5-4 7-9 7-13-4 0-9 2-13 7l-2 6 6-2z"/><circle cx="14" cy="9" r="2"/><path d="M5 15c-2 1-3 4-3 6 2 0 5-1 6-3"/>',
+"":'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+"":'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 3 3 3-3 5 5"/>',
+"":'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
+"\u{1F4AC}":'<path d="M4 5h16v11H9l-5 4z"/>',
+"":'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+"\u{2601}\u{FE0F}":'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 12a3.5 3.5 0 0 0 1 6z"/>',
+"\u{1F393}":'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 12 1.5 12 0v-5M22 9v6"/>',
+"\u{1F9E9}":'<path d="M9 4a2 2 0 1 1 4 0h6v6a2 2 0 1 0 0 4v6h-6a2 2 0 1 0-4 0H3v-6a2 2 0 1 0 0-4V4z"/>',
+"\u{1FA84}":'<path d="m5 19 11-11M15 4l.6 1.8L17.5 6l-1.9.6L15 8.5l-.6-1.9L12.5 6l1.9-.2zM20 10l.4 1.2L21.6 11.6l-1.2.4L20 13.2l-.4-1.2-1.2-.4 1.2-.4z"/>',
+"\u{1F58C}":'<path d="m14 5 5 5L10 19H5v-5zM12 7l5 5"/>',
+"":'<rect x="4" y="9" width="16" height="10" rx="3"/><path d="M8 13h.01M12 16h.01M16 13h.01"/>',
+"\u{1F58D}":'<path d="m5 19 1-4L16 5l3 3L9 18zM14 7l3 3"/>',
+"\u{1F32B}":'<path d="M4 10h13M6 14h14M4 18h11"/>',
+"\u{1F44B}":'<path d="M8 12V6a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-4l-1.6-3A1.6 1.6 0 0 1 4 10.5L6 13"/>'
 };
 function _svgIcon(e){return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(_ICON_PATHS[e]||"")+'</svg>';}
 function deEmoji(root){
@@ -7324,6 +7327,27 @@ function deEmoji(root){
 }
 deEmoji(document);
 new MutationObserver(()=>deEmoji(document)).observe(document.body,{childList:true,subtree:true});
+
+
+/* v2.1.2: SVG icons by id/keyword (zero emoji in app) */
+const _BTN_ICONS={quickPdf:"\u{26A1}",sidePrimary:"\u{1F4BE}",roSave:"\u{1F4BE}",roReport:"\u{26A1}",
+themeBtn:"\u{1F319}",soundBtn:"\u{1F50A}",roQuality:"\u{1F50D}",roDup:"\u{1F4CB}",roEditPdf:"\u{270F}",
+lbDelete:"\u{1F5D1}",cUpd:"\u{1F504}",v19Check:"\u{1F504}",aboutCheck:"\u{1F504}",v19McpSet:"\u{1F50C}",
+v19CalSet:"\u{1F4C5}",v18Rename:"\u{1F3F7}",v18Hist:"\u{1F558}",v18Tour:"\u{1F393}"};
+const _KW_ICONS=[[/delete/i,"\u{1F5D1}"],[/save/i,"\u{1F4BE}"],[/quick pdf/i,"\u{26A1}"],
+[/check for updates/i,"\u{1F504}"],[/calendar/i,"\u{1F4C5}"],[/history/i,"\u{1F558}"],
+[/rename/i,"\u{1F3F7}"],[/copy/i,"\u{1F4CB}"],[/open/i,"\u{1F4C1}"],[/whatsapp/i,"\u{1F4AC}"],
+[/focus/i,"\u{1F3AF}"],[/pin/i,"\u{1F4CC}"],[/tour/i,"\u{1F393}"]];
+function addIcons(root){
+  (root||document).querySelectorAll("button").forEach(b=>{
+    if(b.querySelector("svg")||b.dataset.iconed) return;
+    let k=_BTN_ICONS[b.id];
+    if(!k){ for(const [re,ic] of _KW_ICONS){ if(re.test(b.textContent)){k=ic;break;} } }
+    if(k && _ICON_PATHS[k]){ b.insertAdjacentHTML("afterbegin",_svgIcon(k)); b.dataset.iconed="1"; }
+  });
+}
+addIcons(document);
+new MutationObserver(()=>addIcons(document)).observe(document.body,{childList:true,subtree:true});
 
 loadPlan(); loadSettings(false); poll();
   checkUpdates(false);  // auto-update check on startup (background)
@@ -7902,7 +7926,7 @@ def _webview2_installed():
         import winreg
     except Exception:
         return None
-    guid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"  # WebView2 Runtime
+    guid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" # WebView2 Runtime
     for hive, sub in (
         (winreg.HKEY_LOCAL_MACHINE,
          "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\" + guid),
@@ -7998,7 +8022,7 @@ def _run_native_window(url):
                              "icon.ico")
     start_kwargs = {}
     if sys.platform.startswith("win"):
-        start_kwargs["gui"] = "edgechromium"  # WebView2, explicitly
+        start_kwargs["gui"] = "edgechromium" # WebView2, explicitly
     if os.path.isfile(icon_path) and not _is_frozen():
         start_kwargs["icon"] = icon_path
     try:
