@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -2685,6 +2685,16 @@ class Tool:
             pass
         if ui.get("mode") in ("list", "grid"):
             state["mode"] = ui["mode"]
+        for k in ("theme", "accent", "pinned", "recent"):
+            if isinstance(ui.get(k), str):
+                state[k] = ui[k][:2000]
+        for k in ("density", "sound", "rail"):
+            if isinstance(ui.get(k), (int, float, bool)):
+                state[k] = ui[k]
+        win = ui.get("win")
+        if isinstance(win, dict):
+            state["win"] = {k: int(win[k]) for k in ("w","h","x","y")
+                            if isinstance(win.get(k), (int,float))}
         cfg["ui_state"] = state
         return {"ok": save_config(cfg)}
 
@@ -3176,11 +3186,55 @@ body.rail #tabPill{display:none}
 #closeModal .cm-row .btn{flex:1;padding:12px;font-size:15px}
 #cmYes{background:#d70015;color:#fff;border:0;border-radius:11px;cursor:pointer;font-weight:700}
 #cmNo{background:var(--pri);color:#fff;border:0;border-radius:11px;cursor:pointer;font-weight:700}
+
+/* v1.7 UI pack */
+body.dark{--bg:#1c1c1e;--card:#2c2c2e;--text:#f5f5f7;--sub:#98989f;--border:rgba(255,255,255,.12);--side:#242426;--glass:#1c1c1e}
+body.light{--bg:#f5f5f7;--card:#fff;--text:#1d1d1f;--sub:#6e6e73;--border:rgba(0,0,0,.09);--side:#f6f6f8;--glass:#fbfbfd}
+#uiRow{display:flex;gap:6px;align-items:center}
+#uiRow .btn{flex:1;padding:7px 4px;font-size:15px}
+#uiRow input[type=color]{width:36px;height:32px;border:0;background:none;padding:0;cursor:pointer}
+#densityRow{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--sub)}
+body.rail #uiRow,body.rail #densityRow{display:none}
+.pg{transition:box-shadow .18s}
+.pg-head{transition:background .18s}
+.pg.sel{box-shadow:0 0 0 3px var(--pri),0 0 0 6px color-mix(in srgb,var(--pri) 25%,transparent),var(--page-shadow)}
+.pg.sel .pg-head{background:color-mix(in srgb,var(--pri) 14%,var(--card))}
+.pg.multi{box-shadow:0 0 0 3px #bf5af2,0 0 0 6px rgba(191,90,242,.22),var(--page-shadow)}
+.pg.multi .pg-head{background:rgba(191,90,242,.13)}
+.pg.multi .pg-num{background:#bf5af2}
+.pg.marquee-hit{box-shadow:0 0 0 3px #30d158,var(--page-shadow)}
+.pg.noanim{animation:none}
+#cmdPal,#keysOverlay{position:fixed;inset:0;z-index:130;display:none;align-items:flex-start;justify-content:center;background:rgba(0,0,0,.35);padding-top:12vh}
+#cmdPal.show,#keysOverlay.show{display:flex}
+.cmd-card{background:var(--card);color:var(--text);width:min(560px,92vw);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.35);overflow:hidden;animation:cmpop .22s cubic-bezier(.2,1.4,.4,1)}
+.cmd-card input{width:100%;box-sizing:border-box;border:0;padding:16px;font-size:16px;background:transparent;color:var(--text)}
+.cmd-item{padding:11px 16px;cursor:pointer;display:flex;justify-content:space-between}
+.cmd-item.on,.cmd-item:hover{background:color-mix(in srgb,var(--pri) 14%,transparent)}
+#ringWrap{position:fixed;right:22px;bottom:22px;z-index:95;width:64px;height:64px;display:none}
+#ringWrap.show{display:block}
+#ringWrap svg{transform:rotate(-90deg)}
+#ringPct{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;font-size:13px}
+.confetti{position:fixed;top:-10px;z-index:140;width:8px;height:13px;pointer-events:none;animation:conf 1.4s ease-in forwards}
+@keyframes conf{to{transform:translateY(105vh) rotate(720deg);opacity:.2}}
+#hoverPrev{position:fixed;z-index:85;width:300px;border-radius:12px;box-shadow:0 18px 48px rgba(0,0,0,.35);pointer-events:none;opacity:0;transform:scale(.94);transition:opacity .15s,transform .15s;background:#fff}
+#hoverPrev.show{opacity:1;transform:scale(1)}
+#crumb{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--sub);overflow:hidden;white-space:nowrap}
+#crumb b{color:var(--text)} #crumb span{animation:crumbin .3s ease both}
+@keyframes crumbin{from{opacity:0;transform:translateX(-8px)}}
+.empty-art{text-align:center;padding:48px 20px;color:var(--sub)}
+.empty-art .big{font-size:72px;animation:floaty 3s ease-in-out infinite}
+@keyframes floaty{50%{transform:translateY(-8px)}}
+.pdf-item .pin{opacity:.35;border:0;background:none;cursor:pointer;font-size:13px}
+.pdf-item .pin.on{opacity:1}
+#lbStrip{display:flex;gap:6px;overflow-x:auto;padding:8px;background:rgba(0,0,0,.55)}
+#lbStrip img{height:64px;border-radius:6px;cursor:pointer;opacity:.55;flex:none}
+#lbStrip img.on{opacity:1;outline:3px solid var(--pri)}
+#lbBody{flex-direction:column} #lbMainRow{display:flex;flex:1;min-height:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.6.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.7.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -3205,6 +3259,13 @@ body.rail #tabPill{display:none}
     <button id="quickPdf" title="Quick PDF Maker: build ALL category PDFs for this day in one click">⚡ Quick PDF — All Ready</button>
     <div id="quickBar"><div id="quickFill"></div></div>
     <button class="btn pri" id="sidePrimary" title="Save PDF">💾 Save PDF</button>
+    <div id="uiRow">
+      <button class="btn" id="themeBtn" title="Dark / light">🌙</button>
+      <input type="color" id="accentPick" value="#0071e3" title="Accent colour">
+      <button class="btn" id="soundBtn" title="Soft sounds on/off">🔊</button>
+      <button class="btn" id="cmdBtn" title="Command palette (Ctrl+K)">⌘K</button>
+    </div>
+    <div id="densityRow"><span>Density</span><input type="range" id="density" min="60" max="140" value="100"></div>
     <button class="btn" id="quitBtn" title="Close PDF Maker">Quit</button>
   </div>
  </aside>
@@ -3214,7 +3275,7 @@ body.rail #tabPill{display:none}
        page images, edits and scroll positions are never lost. -->
   <section class="view" id="view-order">
     <div id="roBar">
-      <div class="grp"><span id="roTitle" title="">Reorder pages</span><span id="roCount"></span><span id="roDirty"></span></div>
+      <div class="grp"><span id="crumb"></span><span id="roTitle" title="" style="display:none">Reorder pages</span><span id="roCount"></span><span id="roDirty"></span></div>
       <div class="sep"></div>
       <div class="grp" title="Send a page to a position">
         <label>Send page</label><input type="number" id="roFrom" min="1" placeholder="69">
@@ -3386,6 +3447,7 @@ body.rail #tabPill{display:none}
    <button class="btn" id="lbDelete" style="color:#c00;border-color:#e5b4b4">🗑 Delete image</button>
   </div>
  </div>
+ <div id="lbStrip" title="Mini-map: click a page"></div>
 </div>
 <div id="toolModal" role="dialog" aria-modal="true">
  <div class="tm-card">
@@ -3401,6 +3463,13 @@ body.rail #tabPill{display:none}
   <p id="cmSub">PDF Maker will close.</p>
   <div class="cm-row"><button id="cmYes">Yes, close</button><button id="cmNo">No, stay</button></div>
  </div></div>
+<div id="cmdPal"><div class="cmd-card"><input id="cmdInput" placeholder="Type a command… (Quick PDF, Save, Settings, Dark…)"><div id="cmdList"></div></div></div>
+<div id="keysOverlay"><div class="cmd-card" style="padding:20px"><h3>Shortcuts</h3>
+<p>Ctrl+K palette · ? shortcuts · [ ] sidebar · Ctrl+S save · Ctrl+Z/Y undo/redo<br>
+↑↓ move · T/B top/bottom · / search · Esc close · Del delete</p>
+<button class="btn pri" id="keysClose">Close</button></div></div>
+<div id="ringWrap"><svg width="64" height="64"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(120,120,128,.3)" stroke-width="6"/><circle id="ringFg" cx="32" cy="32" r="27" fill="none" stroke="var(--pri)" stroke-width="6" stroke-linecap="round" stroke-dasharray="170" stroke-dashoffset="170"/></svg><div id="ringPct">0%</div></div>
+<img id="hoverPrev" alt="">
 <div id="toasts"></div>
 <script>
 "use strict";
@@ -3611,7 +3680,7 @@ async function poll() {
         S.reporting = false; S.building = false;
         $("#quickPdf").disabled = false;
         $("#quickPdf").textContent = "⚡ Quick PDF — All Ready ✓";
-        $("#quickFill").style.width = "100%";
+        $("#quickFill").style.width = "100%"; ring(100); confetti(); ding();
         setTimeout(() => { $("#quickBar").style.display = "none";
           $("#quickPdf").textContent = "⚡ Quick PDF — All Ready"; }, 2500);
         $("#roSave").textContent = "💾 Save PDF";
@@ -3631,6 +3700,7 @@ async function poll() {
             (S.quickTotal || "?") + " PDFs…";
           $("#quickFill").style.width =
             Math.round(100 * S.quickDone / Math.max(1, S.quickTotal || 1)) + "%";
+          ring(Math.round(100 * S.quickDone / Math.max(1, S.quickTotal || 1)));
           $("#roSave").textContent = "⚡ Quick PDF…";
           renderPdfList(); updateBar();
           return;
@@ -3642,6 +3712,7 @@ async function poll() {
           S.builtSet.add(ev.pdf);
           if (wasMine && ev.pdf === S.pdf) { S.loaded = S.buildOrder; S.builtEdits = S.buildEdits; }
           toast("PDF saved ✓ " + ev.msg + " (" + ev.secs + "s)", "ok", 3500);
+          ring(100); confetti(); ding();
           if (wasMine && ev.pdf === S.pdf) flashPages(selectedIndices());
           loadDays();
         } else toast(ev.msg || "Build failed", "error", 4500);
@@ -3791,13 +3862,13 @@ function renderPdfList() {
     `<button class="pdf-item${p.name === S.pdf ? " on" : ""}" style="--i:${i}" data-n="${esc(p.name)}" title="${esc(p.name)}">
        <span class="nm">${esc(shortName(p.name))}</span>
        ${S.builtSet.has(p.name) ? '<span class="custom" title="PDF built this session">✓</span>' : ""}
-       <span class="meta">${p.images.length}p</span></button>`).join("")
-    : '<span class="tag warn">No PDFs from this folder — check Categories / Blacklist.</span>';
+       <span class="meta">${p.images.length}p</span><span class="pin${(S.pinned||[]).includes(p.name)?" on":""}" data-pin="${esc(p.name)}" title="Pin">📌</span></button>`).join("")
+    : '<div class="empty-art"><div class="big">📭</div><p>No PDFs from this folder — check Categories / Blacklist.</p></div>';
   $$("#roPdfs .pdf-item").forEach(b => b.onclick = () => {
     if (b.dataset.n === S.pdf) return;
     if (S.building) { toast("Wait — a PDF is building", "warn", 2000); return; }
     if (dirty() && !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Switch and lose the reorder?")) return;
-    S.pdf = b.dataset.n; persistUI(); renderPdfList(); selectPdf(S.pdf);
+    S.pdf = b.dataset.n; S.recent=[S.pdf,...(S.recent||[]).filter(x=>x!==S.pdf)].slice(0,8); persistUI(); savePrefs(); renderPdfList(); selectPdf(S.pdf);
   });
   const t = $("#roTitle");
   t.textContent = S.pdf ? shortName(S.pdf) : "Reorder pages";
@@ -3819,9 +3890,11 @@ function selectPdf(name) {
 function buildPages() {
   const wrap = $("#roPages");
   wrap.innerHTML = ""; pageEls.clear();
+  const frag = document.createDocumentFragment();
   S.items.forEach((it, i) => {
     const pg = document.createElement("div");
-    pg.className = "pg"; pg.tabIndex = 0; pg.dataset.rel = it.rel;
+    pg.className = "pg" + (i > 40 ? " noanim" : ""); pg.tabIndex = 0; pg.dataset.rel = it.rel;
+    pg.style.animationDelay = Math.min(i, 20) * 15 + "ms";
     pg.style.setProperty("--i", i);
     pg.innerHTML = `
       <div class="pg-head" title="Drag to move · Ctrl/Shift+click or drag empty space to multi-select">
@@ -3846,10 +3919,12 @@ function buildPages() {
         <div class="pg-hitbox" aria-hidden="true"></div>
       </div>`;
     pageEls.set(it.rel, pg);
-    wrap.appendChild(pg);
+    frag.appendChild(pg);
     wirePage(pg, it);
   });
-  applyMode(); syncDom(); observeImages();
+  wrap.appendChild(frag);
+  if (!S.items.length) wrap.innerHTML = '<div class="empty-art"><div class="big">📰</div><h3>No pages here yet</h3><p>Pick a PDF on the left, or choose a day folder with clippings.</p></div>';
+  applyMode(); syncDom(); observeImages(); renderStrip();
   requestAnimationFrame(sizeAllHitboxes);
 }
 function idxOfRel(rel) { return S.items.findIndex(i => i.rel === rel); }
@@ -4879,7 +4954,7 @@ function openLightbox(i) {
   $("#lbTitle").innerHTML = "Page " + (i+1) + " of " + S.items.length + " · " +
     esc(it.file) + ' <span class="src">' + esc(it.source) + " · real image</span>";
   $("#lbRemove").style.display = ed ? "" : "none";
-  lbSyncPanel();
+  lbSyncPanel(); renderStrip();
   const img = $("#lbImg");
   img.onload = () => { LB.natW = img.naturalWidth; LB.natH = img.naturalHeight; lbLayout(); };
   img.src = fullImgUrl(LB.rel);
@@ -5346,6 +5421,86 @@ async function loadSettings(force) {
   };
 }
 
+
+/* ---- v1.7 UI pack ---- */
+S.pinned = []; S.recent = []; S.sound = true; S.density = 100;
+function savePrefs(){ api("pdf_ui_save",{ui:{theme:document.body.className.includes("dark")?"dark":document.body.className.includes("light")?"light":"",
+ accent:getComputedStyle(document.documentElement).getPropertyValue("--pri").trim(),
+ density:S.density, sound:S.sound?1:0, rail:document.body.classList.contains("rail")?1:0,
+ pinned:JSON.stringify(S.pinned), recent:JSON.stringify(S.recent),
+ win:{w:innerWidth,h:innerHeight,x:screenX,y:screenY}}}); }
+function ding(){ if(!S.sound) return; try{ const ctx=ding.c||(ding.c=new (window.AudioContext||window.webkitAudioContext)());
+ const o=ctx.createOscillator(),g=ctx.createGain(); o.frequency.value=880; g.gain.setValueAtTime(.06,ctx.currentTime);
+ g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.25); o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime+.26);}catch(_){} }
+function confetti(){ if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+ const cols=["#0071e3","#30d158","#ffd60a","#bf5af2","#ff6482"];
+ for(let i=0;i<36;i++){ const d=document.createElement("div"); d.className="confetti";
+  d.style.left=Math.random()*100+"vw"; d.style.background=cols[i%5];
+  d.style.animationDelay=(Math.random()*.35)+"s"; document.body.appendChild(d);
+  setTimeout(()=>d.remove(),2200);} }
+function ring(pct){ const w=$("#ringWrap"); w.classList.add("show");
+ $("#ringFg").style.strokeDashoffset=170-(170*pct/100); $("#ringPct").textContent=pct+"%";
+ if(pct>=100) setTimeout(()=>w.classList.remove("show"),1600); }
+function renderStrip(){ const st=$("#lbStrip"); if(!st) return;
+ st.innerHTML=S.items.map((it,i)=>`<img data-i="${i}" class="${typeof LB!=="undefined"&&LB.idx===i?"on":""}" src="${imgUrl(it.rel,160)}" title="Page ${i+1}">`).join("");
+ $$("#lbStrip img").forEach(im=>im.onclick=()=>openLightbox(+im.dataset.i));
+ const on=$("#lbStrip img.on"); if(on) on.scrollIntoView({inline:"center",block:"nearest"}); }
+function crumb(){ const el=$("#crumb"); if(!el) return;
+ const day=(S.path||"").split(/[\\/]/).filter(Boolean).pop()||"";
+ el.innerHTML=`<span>🏠 ${esc(day)}</span><span>›</span><span><b>${esc(S.pdf?shortName(S.pdf):"Reorder")}</b></span><span>›</span><span>${S.items.length} pages</span>`; }
+setInterval(crumb,1200);
+$("#themeBtn").onclick=()=>{ const dark=!document.body.classList.contains("dark");
+ document.body.classList.toggle("dark",dark); document.body.classList.toggle("light",!dark);
+ $("#themeBtn").textContent=dark?"☀️":"🌙"; savePrefs(); };
+$("#accentPick").oninput=e=>{ document.documentElement.style.setProperty("--pri",e.target.value);
+ document.documentElement.style.setProperty("--pri-h",e.target.value); };
+$("#accentPick").onchange=savePrefs;
+$("#soundBtn").onclick=()=>{ S.sound=!S.sound; $("#soundBtn").textContent=S.sound?"🔊":"🔇"; if(S.sound)ding(); savePrefs(); };
+$("#density").oninput=e=>{ S.density=+e.target.value; applyMode(); };
+$("#density").onchange=savePrefs;
+const _applyMode=applyMode;
+applyMode=function(){ _applyMode(); const w=$("#roPages"),k=(S.density||100)/100;
+ w.style.setProperty("--zoomw",((S.zoom===50?430:S.zoom===75?630:860)*k)+"px");
+ w.style.setProperty("--col",((S.zoom===50?170:S.zoom===75?230:300)*k)+"px"); };
+const CMDS=[["⚡ Quick PDF — All Ready",()=>$("#quickPdf").click()],
+ ["💾 Save PDF",()=>$("#roSave").click()],["⚙ Settings",()=>go("set")],
+ ["↩ Reorder",()=>go("order")],["🌙 Dark / light",()=>$("#themeBtn").click()],
+ ["▦ Grid mode",()=>{S.mode="grid";applyMode();}],["☰ List mode",()=>{S.mode="list";applyMode();}],
+ ["⧉ Duplicates",()=>$("#roDup").click()],["🔍 Quality check",()=>$("#roQuality").click()],
+ ["✎ Edit PDF",()=>$("#roEditPdf").click()],["⌨ Shortcuts",()=>$("#keysOverlay").classList.add("show")],
+ ["⏻ Quit",()=>showCloseConfirm()]];
+function openCmd(){ $("#cmdPal").classList.add("show"); $("#cmdInput").value=""; drawCmd(""); $("#cmdInput").focus(); }
+function drawCmd(q){ const list=CMDS.filter(c=>c[0].toLowerCase().includes(q.toLowerCase()));
+ $("#cmdList").innerHTML=list.map((c,i)=>`<div class="cmd-item${i===0?" on":""}" data-i="${CMDS.indexOf(c)}"><span>${c[0]}</span><span>↵</span></div>`).join("");
+ $$("#cmdList .cmd-item").forEach(el=>el.onclick=()=>{ $("#cmdPal").classList.remove("show"); CMDS[+el.dataset.i][1](); }); }
+$("#cmdBtn").onclick=openCmd;
+$("#cmdInput").oninput=e=>drawCmd(e.target.value);
+$("#cmdInput").onkeydown=e=>{ if(e.key==="Enter"){ const f=$("#cmdList .cmd-item"); if(f)f.click(); }
+ if(e.key==="Escape") $("#cmdPal").classList.remove("show"); };
+$("#cmdPal").addEventListener("click",e=>{ if(e.target.id==="cmdPal") e.target.classList.remove("show"); });
+$("#keysClose").onclick=()=>$("#keysOverlay").classList.remove("show");
+document.addEventListener("keydown",e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){ e.preventDefault(); openCmd(); }
+ else if(e.key==="?"&&!/input|textarea|select/i.test(document.activeElement.tagName)) $("#keysOverlay").classList.add("show");
+ else if(e.key==="Escape"){ $("#keysOverlay").classList.remove("show"); $("#cmdPal").classList.remove("show"); }
+ else if(e.key==="["&&!/input|textarea/i.test(document.activeElement.tagName)) document.body.classList.add("rail");
+ else if(e.key==="]"&&!/input|textarea/i.test(document.activeElement.tagName)) document.body.classList.remove("rail");
+});
+document.addEventListener("click",e=>{ const pin=e.target.closest("[data-pin]"); if(!pin)return;
+ e.stopPropagation(); const n=pin.dataset.pin;
+ S.pinned=S.pinned.includes(n)?S.pinned.filter(x=>x!==n):[n,...S.pinned];
+ S.plan.sort((a,b)=>(S.pinned.includes(b.name)?1:0)-(S.pinned.includes(a.name)?1:0));
+ renderPdfList(); savePrefs(); });
+let hoverTimer=0;
+document.addEventListener("pointerover",e=>{ const pg=e.target.closest&&e.target.closest(".pg");
+ clearTimeout(hoverTimer); const hp=$("#hoverPrev");
+ if(!pg||S.mode!=="grid"){ hp.classList.remove("show"); return; }
+ hoverTimer=setTimeout(()=>{ const img=$(".pg-img",pg); if(!img||!img.src)return;
+  hp.src=img.src; const r=pg.getBoundingClientRect();
+  hp.style.left=Math.min(innerWidth-320,r.right+12)+"px"; hp.style.top=Math.max(10,r.top)+"px";
+  hp.classList.add("show"); },450); });
+document.addEventListener("pointerout",e=>{ if(e.target.closest&&e.target.closest(".pg")) $("#hoverPrev").classList.remove("show"); });
+addEventListener("resize",()=>{ clearTimeout(savePrefs.t); savePrefs.t=setTimeout(savePrefs,800); });
 /* ---------- quit + startup ---------- */
 window.showCloseConfirm = function () {
   $("#cmSub").textContent = dirty()
@@ -5372,6 +5527,12 @@ $("#quitBtn").onclick = () => showCloseConfirm();
   S.zoom = [50, 75, 100].includes(+ui.zoom) ? +ui.zoom : 100;
   $("#roZoom").value = String(S.zoom);
   S.mode = ui.mode === "grid" ? "grid" : "list";
+  if (ui.theme) { document.body.classList.add(ui.theme); $("#themeBtn").textContent = ui.theme==="dark"?"☀️":"🌙"; }
+  if (ui.accent) { document.documentElement.style.setProperty("--pri",ui.accent); $("#accentPick").value=ui.accent; }
+  if (ui.density) { S.density=+ui.density; $("#density").value=S.density; }
+  if (ui.sound===0) { S.sound=false; $("#soundBtn").textContent="🔇"; }
+  try { S.pinned=JSON.parse(ui.pinned||"[]"); S.recent=JSON.parse(ui.recent||"[]"); } catch(_){}
+  if (ui.rail) document.body.classList.add("rail");
   if (ui.last_pdf) S.pdf = ui.last_pdf;
   await loadDays();
   /* Always open today's news by default — never the last-opened day.
@@ -5907,6 +6068,13 @@ def main(argv=None):
             except Exception:
                 screens = []
             w, h, x, y, min_w, min_h = _window_geometry(screens)
+            try:
+                _win = (load_config().get("ui_state") or {}).get("win") or {}
+                if _win.get("w", 0) >= 640 and _win.get("h", 0) >= 480:
+                    w, h = int(_win["w"]), int(_win["h"])
+                    x, y = int(_win.get("x", x or 0)), int(_win.get("y", y or 0))
+            except Exception:
+                pass
             try:
                 _WINDOW = webview.create_window(
                     "PDF Maker", url, width=w, height=h, x=x, y=y,
