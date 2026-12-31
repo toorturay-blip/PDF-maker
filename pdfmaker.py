@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,9 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.2.1", "date": "2026-12-31", "items": [
+        "Fixed Cannot find win-arm64 window error - WebView2 loader folders self-heal on startup",
+    ]},
     {"version": "2.2.0", "date": "2026-12-31", "items": [
         "No more browser popup (127.0.0.1 says) - all confirmations are now in-app",
         "Quick PDF reads the real day plan first and no longer asks with a wrong 0 count",
@@ -3832,7 +3835,7 @@ body.perf #appModal,body.perf #appModal .am-card{transition:none}
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.2.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"></button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.2.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -6027,7 +6030,7 @@ async function loadSettings(force) {
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
       <p class="sub" style="margin-top:0">PDF Maker updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.2.0")}</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.2.1")}</p>
       <button class="btn small" id="cUpd"> Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
@@ -8030,11 +8033,63 @@ def _ask_user(title, message):
         return False
 
 
+def _ensure_webview2_loaders():
+    """Self-heal pywebview's WebView2 loader folders in the frozen EXE.
+
+    pywebview edgechromium probes lib/runtimes/win-arm64/native FIRST
+    (then win-x64, win-x86) and raises FileNotFoundError("Cannot find
+    win-arm64") if that folder is missing from the PyInstaller _MEI
+    extraction (antivirus quarantine / incomplete extraction can drop
+    it even though the EXE contains it). Recreate any missing runtime
+    folder from a loader DLL that did extract, preferring win-x64.
+    No-op when not frozen / not Windows."""
+    if not sys.platform.startswith("win"):
+        return
+    roots = []
+    mei = getattr(sys, "_MEIPASS", None)
+    if mei:
+        roots.append(mei)
+    try:
+        import webview as _wv
+        roots.append(os.path.dirname(os.path.dirname(os.path.abspath(_wv.__file__))))
+    except Exception:
+        pass
+    for root in roots:
+        lib = os.path.join(root, "webview", "lib")
+        if not os.path.isdir(lib):
+            continue
+        found = {}
+        for dirpath, _dirs, files in os.walk(lib):
+            if "WebView2Loader.dll" in files:
+                low = dirpath.lower()
+                for arch in ("win-x64", "win-arm64", "win-x86", "x64", "x86"):
+                    if arch in low and arch not in found:
+                        found[arch] = os.path.join(dirpath, "WebView2Loader.dll")
+        src = found.get("win-x64") or found.get("x64") or next(iter(found.values()), None)
+        if not src:
+            _log_startup(f"WebView2Loader.dll not found under {lib}")
+            continue
+        import shutil
+        for arch in ("win-arm64", "win-x64", "win-x86"):
+            dest_dir = os.path.join(lib, "runtimes", arch, "native")
+            dest = os.path.join(dest_dir, "WebView2Loader.dll")
+            if os.path.isfile(dest):
+                continue
+            try:
+                os.makedirs(dest_dir, exist_ok=True)
+                shutil.copyfile(found.get(arch, src), dest)
+                _log_startup(f"restored missing WebView2 loader: {dest}")
+            except Exception as e:
+                _log_startup(f"could not restore {dest}: {e!r}")
+        return
+
+
 def _run_native_window(url):
     """Open the pywebview window; blocks until closed. Raises on failure.
     First attempt uses saved geometry/icon/close-confirm; if anything
     fails BEFORE the GUI loop starts, retry once with bare defaults so a
     cosmetic option can never push the app into a browser."""
+    _ensure_webview2_loaders()
     import webview  # ImportError here = pywebview not bundled
 
     def build(full):

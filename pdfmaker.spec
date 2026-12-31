@@ -7,7 +7,7 @@ import os
 from PyInstaller.utils.hooks import collect_all
 
 datas, binaries, hiddenimports = collect_all("webview")
-for _pkg in ("PIL", "reportlab"):
+for _pkg in ("PIL", "reportlab", "pythonnet", "clr_loader"):
     _d, _b, _h = collect_all(_pkg)
     datas += _d; binaries += _b; hiddenimports += _h
 
