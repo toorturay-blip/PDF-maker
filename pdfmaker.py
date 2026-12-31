@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.3.0"
+VERSION = "2.3.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,11 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.3.1", "date": "2027-01-01", "items": [
+        "QC fixes: correct version labels everywhere, dark-mode toggles and inputs readable",
+        "Toolbar decluttered, sidebar warning no longer clipped, no duplicate folder toast",
+        "Settings cards aligned, empty state clearer, stronger contrast in light and dark",
+    ]},
     {"version": "2.3.0", "date": "2026-12-31", "items": [
         "Visual hierarchy: key clip count first, large and clear in the stats strip",
         "8-point grid spacing and a clean 4-size type scale across the app",
@@ -3485,7 +3490,7 @@ body.rail #shell{grid-template-columns:68px minmax(0,1fr)}
 body.rail #sidebar{padding:12px 8px 10px;align-items:stretch}
 body.rail .brand{flex-direction:column;gap:8px}
 body.rail .brand>div,body.rail .tagline,body.rail .side-label,
-body.rail #pdDays,body.rail .pathrow input,body.rail #side-set p,
+body.rail #pdDays,body.rail #sidebar .pathrow input,body.rail #side-set p,
 body.rail .pdf-item .nm{display:none}
 body.rail #sideToggle{margin:0 auto}
 body.rail .seg{flex-direction:column}
@@ -3840,7 +3845,7 @@ body.perf #appModal,body.perf #appModal .am-card{transition:none}
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.2.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"></button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -6035,7 +6040,7 @@ async function loadSettings(force) {
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
       <p class="sub" style="margin-top:0">PDF Maker updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.2.1")}</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.3.1")}</p>
       <button class="btn small" id="cUpd"> Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
@@ -6668,7 +6673,7 @@ drawRail();drawEst();
    performance mode, pinch/swipe gestures, calendar view,
    favourite tools bar, settings update + About/What's-new ---- */
 (function(){
-const APP_V = "2.0.0";
+const APP_V = "2.3.1";
 const css = document.createElement("style"); css.textContent = `
 .tm-card.wide{width:min(1180px,97vw)}
 .sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -7546,6 +7551,110 @@ body.perf #ctxMenu,body.perf #histPanel,body.perf #tourCard{
 body.perf .btn.pri,body.perf #quickPdf{box-shadow:none!important}
 body.perf .stat-hero b{text-shadow:none}
 `;document.head.appendChild(st);})();
+</script>
+
+<script>
+/* v2.3.1 QC fixes from screenshot review (light+dark, Reorder+Settings) */
+(function(){const st=document.createElement("style");st.id="v231Qc";st.textContent=`
+/* overflow / clipping */
+html,body{overflow-x:hidden}
+#sidebar,#sidePanel,#sideScroll,#roPdfs{min-width:0;overflow-x:hidden}
+#roPdfs .empty-art{padding:16px 8px;text-align:left}
+#roPdfs .empty-art p{margin:0;overflow-wrap:anywhere;word-break:break-word;
+ background:rgba(249,115,22,.12);color:#9a4a00;border:1px solid rgba(249,115,22,.35);
+ border-radius:16px;padding:8px 16px;font-size:var(--t-caption);line-height:1.5}
+body.dark #roPdfs .empty-art p{color:#ffb26b;background:rgba(249,115,22,.14)}
+#sideScroll::-webkit-scrollbar,#roPdfs::-webkit-scrollbar{width:8px;height:8px}
+textarea::-webkit-scrollbar{width:8px}
+textarea{scrollbar-width:thin;line-height:1.55}
+/* dark inputs were white; toggles ON looked off */
+body.dark input,body.dark select,body.dark textarea{
+ background:#1a2233!important;color:var(--text)!important;border-color:var(--border)!important}
+body.dark input::placeholder{color:#8b96ab}
+.switch input:checked + .track{background:#34c759!important}
+body.dark .switch .track{background:#39435a}
+body.dark .switch input:checked + .track{background:#30d158!important}
+/* contrast: muted + disabled readable, not washed out */
+:root{--sub:#45454a;--faint:#5c5c63}
+body.dark{--sub:#c3cad8;--faint:#a7b0c2}
+.btn:disabled,.btn[disabled]{opacity:.55;color:var(--sub)}
+#sidePrimary:disabled,#roSave:disabled{opacity:.6}
+/* nav: left aligned, clear active pill */
+.seg{padding:8px}
+.seg button{display:flex;align-items:center;justify-content:flex-start;gap:8px;
+ padding:8px 16px;text-align:left;border-radius:8px}
+.seg button.on,#tabs button.on{background:rgba(37,99,235,.12);color:var(--text);font-weight:650}
+body.dark .seg button.on,body.dark #tabs button.on{background:rgba(96,165,250,.22)}
+.rail-btn.on{background:rgba(37,99,235,.14);color:var(--pri)}
+#sideToggle{flex:none;width:32px;height:32px;padding:0}
+/* brand / search */
+.brand{align-items:center}
+.tagline{white-space:nowrap}
+#sideSearch kbd{background:var(--chip,#eef0f4);color:var(--sub);border:1px solid var(--border)}
+body.dark #sideSearch kbd{background:#232c40;color:#c3cad8}
+/* Quick PDF one line */
+#quickPdf{white-space:nowrap;font-size:var(--t-body);padding:16px 8px;line-height:1.2}
+/* sidebar footer: tidy grid, no stray tray */
+#uiRow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+#uiRow .btn,#uiRow #accentPick{width:100%;height:40px;min-height:40px;padding:0;
+ border-radius:8px;box-sizing:border-box}
+#accentPick{border:1px solid var(--border);background:var(--surface);cursor:pointer}
+#densityRow{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px}
+.appearRow{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:8px}
+.brand{gap:8px}.brand>div{min-width:0;flex:1}.tagline{white-space:normal;line-height:1.35}
+.btn.pri:disabled{color:#fff;opacity:.55}
+#roSearch{width:176px}
+.appearRow .btn{height:40px}
+/* toolbar declutter: one rhythm, groups wrap cleanly, no giant gaps */
+#roBar{align-items:center}
+#roBar .grp{flex-wrap:wrap;align-items:center;min-height:48px}
+#roBar .sep{display:none}
+#roBar .btn,#roBar input{height:32px;box-sizing:border-box}
+#roBar select{height:32px;box-sizing:border-box;padding:0 24px 0 8px;line-height:32px}
+#roPdfs .tag{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.5;border-radius:16px;padding:8px 16px}
+#roQuick{width:128px}
+#roSearch{width:160px}
+#crumb{max-width:320px;text-overflow:ellipsis}
+#v18Bar{align-items:center;flex-wrap:wrap}
+#v18Bar .fchip,#v18Bar .btn{height:32px;padding:0 16px;display:inline-flex;align-items:center;gap:8px}
+#v18Bar .sep{height:24px}
+/* settings: aligned cards, hint on own line, no half-cut rows */
+.set-grid{align-items:start}
+.card h4{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;line-height:1.3}
+.card h4 .sub,.card h4 small{font-size:var(--t-caption);font-weight:500}
+.card textarea{min-height:96px}
+.switch-row{min-height:48px;padding:8px 0}
+/* empty state: icon space + single message, paths wrap */
+.empty-art{max-width:640px;margin:48px auto;padding:32px;text-align:center}
+.empty-art p{overflow-wrap:anywhere}
+.empty-art .big{height:48px;margin-bottom:16px;color:var(--pri)}
+.empty-art .big svg{width:48px;height:48px}
+#roPages .empty-art{background:var(--glass-bg);border:1px solid var(--border);
+ border-radius:24px;box-shadow:var(--glass-edge),0 16px 40px -16px rgba(16,24,40,.18)}
+/* focus visible everywhere */
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+ outline:2px solid var(--pri);outline-offset:2px}
+@media (max-width:1280px){#roQuick{display:none}}
+@media (max-width:1100px){#crumb{display:none}}
+`;document.head.appendChild(st);
+/* empty-state folder icon + kill duplicate folder toast */
+const folder='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+function qcDom(){
+ document.querySelectorAll("#roPages .empty-art .big").forEach(e=>{if(!e.innerHTML)e.innerHTML=folder;});
+ const ct=document.querySelector("#createToday");
+ if(ct&&!ct.parentElement.querySelector(".qc-empty-icon")){
+  const d=document.createElement("div");d.className="qc-empty-icon";d.innerHTML=folder;
+  d.style.cssText="width:48px;height:48px;margin:0 auto 16px;color:var(--pri)";
+  ct.parentElement.insertBefore(d,ct.parentElement.firstChild);}
+ if(ct){
+  document.querySelectorAll(".toast").forEach(t=>{
+   if(/folder not found yet/i.test(t.textContent))t.remove();});}
+ const tag=document.querySelector(".brand .tagline");
+ if(tag&&!/v2\.3\.1/.test(tag.textContent))tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.1");
+}
+new MutationObserver(()=>qcDom()).observe(document.body,{childList:true,subtree:true});
+qcDom();
+})();
 </script>
 </body></html>
 """
