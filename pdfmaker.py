@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.2.1"
+VERSION = "2.3.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,11 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.3.0", "date": "2026-12-31", "items": [
+        "Visual hierarchy: key clip count first, large and clear in the stats strip",
+        "8-point grid spacing and a clean 4-size type scale across the app",
+        "Layered glass surfaces with a subtle ambient accent glow (off in Performance mode)",
+    ]},
     {"version": "2.2.1", "date": "2026-12-31", "items": [
         "Fixed Cannot find win-arm64 window error - WebView2 loader folders self-heal on startup",
     ]},
@@ -6294,8 +6299,12 @@ function updateStats(){const el=$("#statsBar");if(!el)return;
  const dayClips=S.plan.reduce((a,p)=>a+p.images.length,0);
  const size=S.items.reduce((a,i)=>a+(i.size||0),0);
  const selSize=selectedIndices().reduce((a,i)=>a+((S.items[i]||{}).size||0),0);
- el.innerHTML=S.pdf?`<b>${S.items.length}</b> clips · ${fmtMB(size)} · PDF est. <b>~${fmtMB(size*0.8)}</b>`+
-  (S.selSet.size>1?` · sel ${S.selSet.size} (${fmtMB(selSize)})`:"")+` · day ${dayClips} clips / ${S.plan.length} PDFs`:"";}
+ el.innerHTML=S.pdf?`<span class="stat-hero"><b>${S.items.length}</b><small>clips</small></span>`+
+  `<span class="stat-item"><b>${S.plan.length}</b><small>PDFs today</small></span>`+
+  `<span class="stat-item"><b>${dayClips}</b><small>day clips</small></span>`+
+  `<span class="stat-item"><b>${fmtMB(size)}</b><small>size</small></span>`+
+  `<span class="stat-item"><b>~${fmtMB(size*0.8)}</b><small>PDF est.</small></span>`+
+  (S.selSet.size>1?`<span class="stat-item"><b>${S.selSet.size}</b><small>selected ${fmtMB(selSize)}</small></span>`:""):"";}
 const _updateBar=updateBar;updateBar=function(){_updateBar();updateStats();};
 const _buildPages=buildPages;buildPages=function(){_buildPages();applyFilterQuiet();updateStats();};
 function applyFilterQuiet(){if(curFilter==="all")return;
@@ -7417,6 +7426,126 @@ loadPlan(); loadSettings(false); poll();
   checkUpdates(false);  // auto-update check on startup (background)
   go(ui.last_tab === "set" ? "set" : "order");
 })();
+</script>
+
+<script>
+/* v2.3 reel rules: hierarchy, 8pt grid, 4 font sizes, layered glass, ambient glow.
+   Injected last so it wins over earlier packs. Static gradients only;
+   backdrop blur only on fixed bars/modals, never over scrolling page cards. */
+(function(){const st=document.createElement("style");st.id="v23Design";st.textContent=`
+:root{
+ --t-caption:calc(var(--fs,14px) - 2px);--t-body:var(--fs,14px);
+ --t-title:calc(var(--fs,14px) + 2px);--t-display:calc(var(--fs,14px) * 2 + 4px);
+ --fs-11:var(--t-caption);--fs-12:var(--t-caption);--fs-13:var(--t-body);
+ --fs-14:var(--t-body);--fs-15:var(--t-body);--fs-17:var(--t-title);
+ --fs-20:var(--t-title);--fs-28:var(--t-display);
+ --sp-1:8px;--sp-2:8px;--sp-3:16px;--sp-4:16px;--sp-5:24px;--sp-6:24px;--sp-8:32px;
+ --glass-bg:color-mix(in srgb,var(--card) 84%,transparent);
+ --glass-edge:inset 0 1px 0 rgba(255,255,255,.55);
+ --glow-blue:0 8px 32px -8px rgba(37,99,235,.35);
+ --glow-flame:0 8px 32px -8px rgba(249,115,22,.45);
+}
+body.dark{--glass-bg:color-mix(in srgb,var(--card) 78%,transparent);
+ --glass-edge:inset 0 1px 0 rgba(255,255,255,.08)}
+/* 5. ambient light glow (static, cheap) */
+body{background:
+ radial-gradient(560px 320px at 12% -80px,rgba(37,99,235,.14),transparent 70%),
+ radial-gradient(520px 300px at 96% -60px,rgba(249,115,22,.10),transparent 70%),
+ var(--bg)}
+body.dark{background:
+ radial-gradient(640px 360px at 10% -100px,rgba(37,99,235,.28),transparent 70%),
+ radial-gradient(560px 320px at 98% -80px,rgba(249,115,22,.16),transparent 70%),
+ var(--bg)}
+#main{background:transparent}
+/* 4. layered glass surfaces */
+#sidebar,#rail{background:var(--glass-bg);backdrop-filter:blur(14px) saturate(1.4);
+ -webkit-backdrop-filter:blur(14px) saturate(1.4);box-shadow:var(--glass-edge)}
+#roBar,#v18Bar{background:var(--glass-bg);backdrop-filter:blur(12px) saturate(1.4);
+ -webkit-backdrop-filter:blur(12px) saturate(1.4);box-shadow:var(--glass-edge)}
+.card,.tm-card,.cmd-card,#appModal .am-card,#ctxMenu,#histPanel,#tourCard{
+ background:var(--glass-bg);box-shadow:var(--glass-edge),0 16px 40px -16px rgba(16,24,40,.22)}
+#appModal .am-card,.tm-card,.cmd-card{backdrop-filter:blur(16px) saturate(1.4);
+ -webkit-backdrop-filter:blur(16px) saturate(1.4)}
+#roBar .grp{background:color-mix(in srgb,var(--bg) 72%,transparent);
+ box-shadow:var(--glass-edge)}
+.btn.pri{box-shadow:var(--glow-blue)}
+#quickPdf{box-shadow:var(--glow-flame)!important}
+/* 3. only 4 font sizes */
+body,button,input,select,textarea,.btn,.chip,.fchip,.pdf-item,.seg button,
+.mode-seg button,.sub,.card .sub,.kv,.pg-name,.toast,#roBar label,#roTitle,
+#crumb,.field label,.tm-body,#appModal p,.hist-row,#ctxMenu button,
+.cal-day,.v19-row,.cl-entry ul{font-size:var(--t-body)}
+.side-label,.tag,.tagline,.pdf-item .meta,.pg-name .src,.pg-num,#roCount,
+#roDirty,.upd-stage,.hist-row .t,.cal-dow,.cal-day small,.v19-code,
+.appearRow label,kbd{font-size:var(--t-caption)}
+h1,h2,h3,h4,#sidebar h1,.card h4,.tm-head h3,#appModal h3,.empty-art h3,
+#histPanel h3,#tourCard h3,.cal-head b,.cl-entry h4,.upd-title{font-size:var(--t-title)}
+.large-title h2,.stat-hero b{font-size:var(--t-display)}
+/* 2. 8-point grid spacing */
+#sidePanel{padding:16px;gap:16px}
+#rail{padding:16px 0;gap:8px}
+.brand{gap:16px}
+.seg{gap:8px}.seg button{padding:8px 16px}
+.side-label{margin:8px 8px 8px}
+.pathrow{gap:8px}.pathrow input{padding:8px 16px}
+#pdDays{gap:8px}
+#sideScroll{gap:16px}
+#sideFoot{gap:8px;padding-top:16px}
+.pdf-list{gap:8px}.pdf-item{padding:8px 16px;gap:8px}
+.chip,.fchip{padding:8px 16px}
+.btn{padding:8px 16px}.btn.small{padding:8px 16px}
+#quickPdf{padding:16px}
+.field{margin-bottom:16px}.field label{margin-bottom:8px}
+.field input,textarea,select{padding:8px 16px}
+.row{gap:8px;margin:8px 0}
+.kv{gap:8px;padding:8px 0}
+#roBar{padding:8px 16px;gap:8px}
+#roBar .grp{gap:8px;padding:8px}
+#v18Bar{padding:8px 16px;gap:8px}
+.view-scroll{padding:24px 24px 48px}
+.large-title{margin-bottom:24px}.large-title p{margin-top:8px}
+.set-grid{gap:16px}.set-foot{gap:8px;margin-top:16px}
+.card{padding:24px}.card h4{margin-bottom:16px}
+#roScroll{padding:24px 24px 48px}
+#roPages.mode-list{gap:24px}#roPages.mode-grid{gap:16px}
+#roPages.mode-compact{gap:8px}
+.pg-head{padding:8px 16px;gap:8px}
+.pg-act{gap:8px}.pg-act .btn{padding:8px 16px}
+.toast{padding:8px 16px}
+#toasts{bottom:24px;gap:8px}
+#appModal .am-card{padding:24px}
+#appModal h3{margin-bottom:8px}
+#appModal .am-row{gap:8px;margin-top:24px}
+#uiRow{gap:8px}
+.appearRow{gap:8px}
+.hist-row{gap:8px;padding:8px}
+#ctxMenu{padding:8px}#ctxMenu button{padding:8px 16px;gap:8px}
+.sp-grid{gap:16px}.share-grid{gap:8px;margin:16px 0}
+.cal-grid{gap:8px}
+/* 1. visual hierarchy: key number first */
+#statsBar{display:flex;align-items:flex-end;gap:24px;margin-left:auto;
+ background:transparent;border:0;box-shadow:none;padding:0;border-radius:0;
+ font-variant-numeric:tabular-nums;white-space:nowrap}
+#statsBar:empty{display:none}
+.stat-hero{display:flex;align-items:baseline;gap:8px}
+.stat-hero b{font-weight:750;letter-spacing:-.04em;line-height:1;color:var(--text);
+ text-shadow:0 0 24px rgba(37,99,235,.35)}
+.stat-hero small,.stat-item small{font-size:var(--t-caption);color:var(--sub);
+ text-transform:uppercase;letter-spacing:.06em;font-weight:650}
+.stat-item{display:flex;align-items:baseline;gap:8px;padding-bottom:2px}
+.stat-item b{font-size:var(--t-title);font-weight:700;color:var(--text);line-height:1}
+@media (max-width:1100px){.stat-item:nth-child(n+4){display:none}}
+@media (max-width:720px){#statsBar{gap:16px;margin-left:0}.stat-item{display:none}}
+/* performance mode: glass + glow fully off */
+body.perf{background:var(--bg)}
+body.perf #sidebar,body.perf #rail,body.perf #roBar,body.perf #v18Bar,
+body.perf .card,body.perf .tm-card,body.perf .cmd-card,body.perf #appModal .am-card,
+body.perf #ctxMenu,body.perf #histPanel,body.perf #tourCard{
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+ background:var(--card);box-shadow:none!important}
+body.perf .btn.pri,body.perf #quickPdf{box-shadow:none!important}
+body.perf .stat-hero b{text-shadow:none}
+`;document.head.appendChild(st);})();
 </script>
 </body></html>
 """
