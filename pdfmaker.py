@@ -177,11 +177,46 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.8.1"
+VERSION = "1.9.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
 UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
+
+# Shown in the About / "What's new" popup (first launch after an update,
+# and any time from Settings). Newest first; keep entries short.
+CHANGELOG = [
+    {"version": "1.9.0", "date": "2026-12-31", "items": [
+        "◫ Split view — two PDFs side by side with synced scrolling",
+        "📤 Share menu — Email / Google Drive / WhatsApp in one place "
+        "(opens compose only, nothing auto-sends)",
+        "🔌 Plugin / MCP status panel with copy-ready commands",
+        "🚀 Performance mode — animations off, maximum speed",
+        "🤏 Gestures — pinch to zoom, swipe to change page in the editor",
+        "📅 Calendar view of day folders (PDF counts, click to open)",
+        "⭐ Favourite tools bar — pin editor tools (right-click to pin)",
+        "🔄 Check-for-updates button in Settings + this What's-new popup",
+    ]},
+    {"version": "1.8.1", "date": "2026-12-31", "items": [
+        "Page scrubber rail, category colour dots, build-time estimate",
+        "Focus mode (F), Undo button inside toasts, auto dark following Windows",
+        "Font-size slider, thumbnail quality Fast/Sharp toggle",
+    ]},
+    {"version": "1.8.0", "date": "2026-12-31", "items": [
+        "Batch rename with pattern + preview, filter chips",
+        "Editor compare before/after, history panel, session restore",
+        "Drag images from Explorer, right-click page menu, compact list",
+        "Live stats bar, update-ready badge, onboarding tour",
+    ]},
+    {"version": "1.7.0", "date": "2026-12-31", "items": [
+        "Photoshop tools in the editor (select, brush, clone, text, redact…)",
+        "⚡ Quick PDF — All Ready one-click build",
+    ]},
+    {"version": "1.5.0", "date": "2026-12-30", "items": [
+        "Duplicate / blur / cut-off detection, one-click report",
+        "Edit built PDFs, importance sorting, MCP 24 tools",
+    ]},
+]
 CONFIG_FILE = os.path.join(_config_dir(), "pdfmaker_config.json")
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png")
@@ -697,8 +732,21 @@ def render_pdf(task, progress_cb=None, title=None, edits=None):
 
 
 def reveal(path):
-    """Open a folder in the OS file manager (Explorer/Finder/xdg-open)."""
+    """Open a folder in the OS file manager (Explorer/Finder/xdg-open).
+    A file path is selected/highlighted in its folder instead (Share
+    menu's "Show file", so it can be drag-attached to mail/WhatsApp)."""
     p = (path or "").strip().strip('"')
+    if os.path.isfile(p):
+        try:
+            if sys.platform.startswith("win"):
+                subprocess.Popen(["explorer", "/select,", p])
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", "-R", p])
+            else:
+                subprocess.Popen(["xdg-open", os.path.dirname(p)])
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": f"Could not show file: {e}"}
     if not os.path.isdir(p):
         return {"ok": False, "error": "That folder doesn't exist."}
     try:
@@ -2643,6 +2691,144 @@ class Tool:
                 "size": len(data), "backup": backup, "out": out_dir}
 
 
+
+    # ---- v1.9: calendar, share menu, plugin/MCP status, about ----
+    def api_calendar(self, a):
+        """One month of day folders for the calendar view: which dates
+        have a folder, how many built PDFs each holds. Read-only; the
+        same layout-flexible resolution as the recent-days chips."""
+        today = _dt.date.today()
+        try:
+            year = max(2000, min(2100, int(a.get("year") or today.year)))
+            month = max(1, min(12, int(a.get("month") or today.month)))
+        except (TypeError, ValueError):
+            year, month = today.year, today.month
+        first = _dt.date(year, month, 1)
+        nxt = (_dt.date(year + 1, 1, 1) if month == 12
+               else _dt.date(year, month + 1, 1))
+        base = _effective_base_root(load_config().get("base_root")
+                                     or _default_base_root())
+        days = []
+        for i in range((nxt - first).days):
+            d = first + _dt.timedelta(days=i)
+            p = _resolve_day_path(base, d)
+            pdfs = 0
+            if p:
+                try:
+                    pdfs = sum(1 for n in os.listdir(
+                        os.path.join(p, "OutputPDF"))
+                        if n.lower().endswith(".pdf"))
+                except OSError:
+                    pdfs = 0
+            days.append({"date": d.isoformat(), "day": d.day,
+                         "path": p or "", "exists": bool(p),
+                         "pdfs": pdfs, "today": d == today,
+                         "future": d > today})
+        return {"ok": True, "year": year, "month": month,
+                "label": first.strftime("%B %Y"), "base": base,
+                "today": today.isoformat(),
+                "today_path": _resolve_day_path(base, today)
+                or _canonical_day_path(base, today),
+                "days": days}
+
+    def api_share_info(self, a):
+        """Share-menu details for one built PDF in OutputPDF. Only
+        prepares text/paths — sending is always the user's own click
+        in their mail/Drive/WhatsApp compose window."""
+        p, full, err = self._output_pdf_path(a)
+        if err:
+            return err
+        name = os.path.basename(full)
+        size = os.path.getsize(full)
+        pages = None
+        try:
+            with open(full, "rb") as f:
+                pages = len(_pdf_parse(f.read())["page_nums"])
+        except Exception:
+            pass
+        size_mb = f"{size / 1048576:.1f} MB" if size >= 1048576 \
+            else f"{max(1, round(size / 1024))} KB"
+        subject = os.path.splitext(name)[0]
+        page_txt = f"{pages} pages, " if pages else ""
+        body = (f"Hi,\n\nPlease find the attached PDF: {name} "
+                f"({page_txt}{size_mb}).\n\nRegards")
+        return {"ok": True, "name": name, "path": full,
+                "folder": os.path.dirname(full), "day": p,
+                "size": size, "size_text": size_mb, "pages": pages,
+                "modified": int(os.path.getmtime(full)),
+                "subject": subject, "body": body,
+                "whatsapp_text": f"{name} ({page_txt}{size_mb})"}
+
+    def api_open_url(self, a):
+        """Open a compose/share link in the user's default app/browser.
+        Strict allowlist (mail compose, Drive, WhatsApp, this repo) —
+        the app never sends anything itself."""
+        url = str(a.get("url") or "").strip()
+        allowed = ("mailto:", "https://drive.google.com/",
+                   "https://web.whatsapp.com/", "https://wa.me/",
+                   "https://github.com/toorturay-blip/PDF-maker")
+        if len(url) > 4000 or not url.startswith(allowed):
+            return {"ok": False, "error": "That link can't be opened "
+                                          "from PDF Maker."}
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(url)  # allowlisted compose/share link only
+            else:
+                import webbrowser
+                webbrowser.open(url)
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": f"Could not open link: {e}"}
+
+    def api_mcp_status(self, a):
+        """Plugin / MCP status panel data: local MCP readiness + tool
+        list, copy-ready client commands, and plugin files detected in
+        the plugins folder (listed only — never auto-run, for safety)."""
+        plugin_dir = os.path.join(_config_dir(), "plugins")
+        try:
+            os.makedirs(plugin_dir, exist_ok=True)
+        except OSError:
+            pass
+        plugins = []
+        try:
+            for n in sorted(os.listdir(plugin_dir)):
+                full = os.path.join(plugin_dir, n)
+                if os.path.isfile(full) and n.lower().endswith(
+                        (".py", ".json", ".md", ".txt")):
+                    plugins.append({"name": n,
+                                    "size": os.path.getsize(full)})
+        except OSError:
+            pass
+        frozen = _is_frozen()
+        if frozen:
+            exe = os.path.abspath(sys.executable)
+            command = f'"{exe}" --mcp'
+        else:
+            exe = os.path.abspath(__file__)
+            command = f'"{sys.executable}" "{exe}" --mcp'
+        tools = _mcp_tools()
+        return {"ok": True, "version": APP_VERSION, "frozen": frozen,
+                "exe": exe, "command": command,
+                "claude_command": f"claude mcp add pdfmaker -- {command}",
+                "tool_count": len(tools),
+                "tools": [{"name": t["name"],
+                           "description": t["description"]}
+                          for t in tools],
+                "plugin_dir": plugin_dir, "plugins": plugins,
+                "python": sys.version.split()[0],
+                "platform": sys.platform,
+                "config_dir": _config_dir()}
+
+    def api_about(self, a):
+        """About / What's-new popup data (version + changelog)."""
+        with self._update_lock:
+            snap = dict(self.update)
+        return {"ok": True, "version": APP_VERSION,
+                "changelog": CHANGELOG, "update": snap,
+                "frozen": _is_frozen(),
+                "repo": "https://github.com/toorturay-blip/PDF-maker",
+                "download": UPDATE_EXE_URL}
+
     def api_config(self, a):
         return {"ok": True, "cfg": load_config(), "defaults": DEFAULT_CONFIG}
 
@@ -2686,14 +2872,15 @@ class Tool:
             pass
         if ui.get("mode") in ("list", "grid", "compact"):
             state["mode"] = ui["mode"]
-        for k in ("theme", "accent", "pinned", "recent"):
+        for k in ("theme", "accent", "pinned", "recent", "fav_tools",
+                  "last_seen_version"):
             if isinstance(ui.get(k), str):
                 state[k] = ui[k][:2000]
         if isinstance(ui.get("session"), str):
             state["session"] = ui["session"][:300000]
         if isinstance(ui.get("onboarded"), (int, bool)):
             state["onboarded"] = 1 if ui["onboarded"] else 0
-        for k in ("density", "sound", "rail"):
+        for k in ("density", "sound", "rail", "perf_mode"):
             if isinstance(ui.get(k), (int, float, bool)):
                 state[k] = ui[k]
         win = ui.get("win")
@@ -3337,7 +3524,7 @@ body.rail #uiRow,body.rail #densityRow{display:none}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.8.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.9.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -5484,9 +5671,9 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.3.3 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.3.3")}</p>
-      <button class="btn small" id="cUpd">Check for updates</button>
+      <p class="sub" style="margin-top:0">PDF Maker v1.9.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.9.0")}</p>
+      <button class="btn small" id="cUpd">🔄 Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
    </div>
@@ -6094,6 +6281,686 @@ $("#thumbQBtn").onclick=()=>{thumbSharp=!thumbSharp;
 const _imgUrl=imgUrl;imgUrl=function(rel,w,retry){
  return _imgUrl(rel,thumbSharp?Math.max(w||480,900):Math.min(w||480,480),retry);};
 drawRail();drawEst();
+})();
+
+
+/* ---- v1.9 pack: split view, share menu, plugin/MCP status,
+   performance mode, pinch/swipe gestures, calendar view,
+   favourite tools bar, settings update + About/What's-new ---- */
+(function(){
+const APP_V = "1.9.0";
+const css = document.createElement("style"); css.textContent = `
+.tm-card.wide{width:min(1180px,97vw)}
+.sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:760px){.sp-grid{grid-template-columns:1fr}}
+.sp-pane{border:1px solid var(--border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.sp-head{display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--chip);font-size:13px}
+.sp-head b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-scroll{overflow-y:auto;max-height:58vh;padding:10px;background:var(--bg)}
+.sp-scroll figure{margin:0 0 14px;text-align:center}
+.sp-scroll img{max-width:100%;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.18);background:#fff;cursor:pointer}
+.sp-scroll figcaption{font-size:12px;color:var(--sub);margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.sp-ctl select{flex:1;min-width:150px}
+.cal-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.cal-head b{flex:1;text-align:center;font-size:16px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cal-dow{text-align:center;font-size:11.5px;font-weight:700;color:var(--sub);text-transform:uppercase;padding:2px 0}
+.cal-day{position:relative;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:12px;min-height:58px;padding:7px 8px;text-align:left;cursor:pointer;font-size:14px;font-weight:600}
+.cal-day small{display:block;font-size:11px;font-weight:600;color:var(--sub);margin-top:3px}
+.cal-day.has{border-color:var(--pri);background:var(--chip)}
+.cal-day.today{outline:2.5px solid var(--pri);outline-offset:-2.5px}
+.cal-day.sel{background:var(--pri);color:#fff}
+.cal-day.sel small{color:#dceeff}
+.cal-day.future{opacity:.45}
+.cal-day .dot{position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.share-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px;margin:12px 0}
+.share-grid .btn{padding:13px 10px;font-size:15px}
+.v19-row{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:13.5px}
+.v19-row .grow{flex:1;min-width:0}
+.v19-code{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.v19-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ok);margin-right:7px}
+#favWrap{margin-bottom:4px}
+#favBar{display:flex;flex-wrap:wrap;gap:6px}
+#favBar .btn{width:auto!important;margin-top:0!important;padding:6px 10px;font-size:12.5px}
+#favBar .btn.on{background:var(--pri);color:#fff}
+#favWrap .fav-hint{font-size:11.5px;color:#98989f;line-height:1.4;margin:7px 0 0}
+.cl-entry{margin:0 0 14px}
+.cl-entry h4{margin:0 0 5px;font-size:14.5px}
+.cl-entry ul{margin:0;padding-left:20px;color:var(--sub);font-size:13.5px;line-height:1.55}
+/* performance mode: no animation/transition/shadow work, max speed */
+body.perf *,body.perf *::before,body.perf *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+body.perf .pg,body.perf .card,body.perf .tm-card,body.perf .toast{box-shadow:none!important}
+body.perf #hoverPrev{display:none!important}
+body.perf .pg-skel::after{display:none!important}
+`; document.head.appendChild(css);
+
+function copyText(t, msg){
+  const done = () => toast(msg || "Copied ✓", "ok", 1800);
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(t).then(done, () => fallbackCopy(t, done));
+  else fallbackCopy(t, done);
+}
+function fallbackCopy(t, done){
+  const ta = document.createElement("textarea"); ta.value = t;
+  ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); done(); }
+  catch(_){ toast("Copy failed — select and copy manually", "warn", 2600); }
+  ta.remove();
+}
+async function openUrl(url){
+  const r = await api("pdf_open_url", { url });
+  if (!r.ok) { try { window.open(url, "_blank"); } catch(_){} }
+  return r;
+}
+
+/* ---------- 7. performance mode ---------- */
+let perfOn = localStorage.getItem("pm_perf") === "1";
+function applyPerf(on, quiet){
+  perfOn = !!on;
+  document.body.classList.toggle("perf", perfOn);
+  localStorage.setItem("pm_perf", perfOn ? "1" : "0");
+  api("pdf_ui_save", { ui: { perf_mode: perfOn ? 1 : 0 } });
+  const b = $("#v19Perf");
+  if (b) { b.textContent = perfOn ? "🚀 Perf ✓" : "🚀 Perf";
+           b.classList.toggle("pri", perfOn); }
+  const sw = $("#v19PerfSet"); if (sw) sw.checked = perfOn;
+  if (!quiet) toast(perfOn
+    ? "🚀 Performance mode ON — animations off, fast thumbnails"
+    : "Performance mode off", "ok", 2200);
+}
+const _confetti19 = confetti;
+confetti = function(){ if (!perfOn) _confetti19(); };
+const _countUp19 = countUp;
+countUp = function(el, target, suffix){
+  if (perfOn) { _countShown = target; el.textContent = target + suffix; }
+  else _countUp19(el, target, suffix);
+};
+const _scrollToPage19 = scrollToPage;
+scrollToPage = function(i, flash){
+  if (!perfOn) return _scrollToPage19(i, flash);
+  const it = S.items[i]; if (!it) return;
+  const pg = pageEls.get(it.rel); if (!pg) return;
+  loadImg(pg);
+  pg.scrollIntoView({ behavior: "auto", block: "center" });
+  pg.focus({ preventScroll: true });
+};
+const _imgUrl19 = imgUrl;
+imgUrl = function(rel, w, retry){
+  let u = _imgUrl19(rel, w, retry);
+  if (perfOn) u = u.replace(/([?&]w=)\d+/, "$1480");
+  return u;
+};
+
+/* ---------- toolbar buttons (v1.8 bar) + About in sidebar ---------- */
+function barBtn(id, label, title){
+  const b = document.createElement("button");
+  b.className = "btn small"; b.id = id; b.textContent = label; b.title = title;
+  const st = $("#statsBar"), bar = $("#v18Bar");
+  if (st) st.before(b); else if (bar) bar.appendChild(b);
+  return b;
+}
+barBtn("v19Split", "◫ Split", "Split view — two PDFs side by side");
+barBtn("v19Share", "📤 Share", "Share a built PDF — Email / Drive / WhatsApp");
+barBtn("v19Cal", "📅 Calendar", "Calendar view of day folders");
+barBtn("v19Mcp", "🔌 MCP", "Plugin / MCP status panel");
+barBtn("v19Perf", "🚀 Perf", "Performance mode — animations off, max speed");
+$("#v19Perf").onclick = () => applyPerf(!perfOn);
+applyPerf(perfOn, true);
+const uiRow = $("#uiRow");
+if (uiRow) {
+  const ab = document.createElement("button");
+  ab.className = "btn"; ab.id = "v19AboutBtn"; ab.textContent = "ℹ️";
+  ab.title = "About PDF Maker / What's new";
+  ab.onclick = () => openAbout(false);
+  uiRow.appendChild(ab);
+}
+$("#tmClose").addEventListener("click",
+  () => $(".tm-card").classList.remove("wide"));
+const _openToolModal19 = openToolModal;
+openToolModal = function(t, b, f){
+  $(".tm-card").classList.remove("wide"); _openToolModal19(t, b, f); };
+const _closeToolModal19 = closeToolModal;
+closeToolModal = function(){
+  $(".tm-card").classList.remove("wide"); _closeToolModal19(); };
+
+/* ---------- 1. split view: two PDFs side by side ---------- */
+function itemsForPdf(name){
+  if (name === S.pdf) return { items: S.items, note: "current order" };
+  const p = S.plan.find(x => x.name === name);
+  return { items: p ? p.images : [], note: "newspaper order" };
+}
+function openSplit(){
+  if (!S.plan.length) {
+    toast("Open a day folder with PDFs first", "warn", 2200); return;
+  }
+  let left = S.pdf || S.plan[0].name;
+  let right = (S.plan.find(p => p.name !== left) || S.plan[0]).name;
+  const opts = sel => S.plan.map(p =>
+    `<option value="${esc(p.name)}"${p.name === sel ? " selected" : ""}>${esc(shortName(p.name))} (${p.images.length}p)</option>`).join("");
+  openToolModal("◫ Split view — two PDFs side by side", `
+    <div class="sp-ctl">
+      <select id="spLeft" title="Left PDF">${opts(left)}</select>
+      <button class="btn small" id="spSwap" title="Swap sides">⇄ Swap</button>
+      <select id="spRight" title="Right PDF">${opts(right)}</select>
+      <label style="font-size:13px"><input type="checkbox" id="spSync" checked> Sync scroll</label>
+    </div>
+    <div class="sp-grid">
+      <div class="sp-pane"><div class="sp-head" id="spHeadL"></div>
+        <div class="sp-scroll" id="spScrollL"></div></div>
+      <div class="sp-pane"><div class="sp-head" id="spHeadR"></div>
+        <div class="sp-scroll" id="spScrollR"></div></div>
+    </div>`,
+    `<span class="sub" style="margin-right:auto">Click a page of the open PDF to edit it. “Open” makes that PDF the main one.</span>
+     <button class="btn pri" id="spClose">Close</button>`);
+  $(".tm-card").classList.add("wide");
+  $("#spClose").onclick = closeToolModal;
+  function renderPane(side, name){
+    const { items, note } = itemsForPdf(name);
+    const head = $(side === "L" ? "#spHeadL" : "#spHeadR");
+    const box = $(side === "L" ? "#spScrollL" : "#spScrollR");
+    head.innerHTML = `<b title="${esc(name)}">${esc(shortName(name))}</b>
+      <span class="sub">${items.length} pages · ${note}</span>
+      <button class="btn small" data-open="${esc(name)}">Open</button>`;
+    box.innerHTML = items.length ? items.map((it, i) =>
+      `<figure><img loading="lazy" decoding="async" data-i="${i}"
+         src="${imgUrl(it.rel, 420)}" alt="${esc(it.file)}">
+       <figcaption>Page ${i + 1} · ${esc(it.file)}</figcaption></figure>`).join("")
+      : '<p class="sub" style="text-align:center;padding:30px 0">No pages in this PDF.</p>';
+    box.scrollTop = 0;
+    $$("img", box).forEach(im => im.onclick = () => {
+      if (name === S.pdf) { closeToolModal(); openLightbox(+im.dataset.i); }
+      else toast("Press Open on that side first, then click a page", "", 2200);
+    });
+    const ob = $("[data-open]", head);
+    if (ob) ob.onclick = () => {
+      if (name === S.pdf) { closeToolModal(); return; }
+      if (S.building) { toast("Wait — a PDF is building", "warn", 2000); return; }
+      if (dirty() && !confirm("You have unsaved reorder/edits that aren't in a PDF yet. Switch and lose the reorder?")) return;
+      S.pdf = name; renderPdfList(); selectPdf(name); closeToolModal();
+      toast("Opened " + shortName(name), "ok", 1800);
+    };
+  }
+  function renderBoth(){
+    left = $("#spLeft").value; right = $("#spRight").value;
+    renderPane("L", left); renderPane("R", right);
+  }
+  $("#spLeft").onchange = renderBoth;
+  $("#spRight").onchange = renderBoth;
+  $("#spSwap").onclick = () => {
+    const l = $("#spLeft").value;
+    $("#spLeft").value = $("#spRight").value; $("#spRight").value = l;
+    renderBoth();
+  };
+  let syncing = false;
+  [["#spScrollL", "#spScrollR"], ["#spScrollR", "#spScrollL"]].forEach(([a, b]) => {
+    $(a).addEventListener("scroll", () => {
+      if (syncing || !$("#spSync").checked) return;
+      const src = $(a), dst = $(b);
+      const max = src.scrollHeight - src.clientHeight;
+      if (max <= 0) return;
+      syncing = true;
+      dst.scrollTop = (src.scrollTop / max) *
+        Math.max(0, dst.scrollHeight - dst.clientHeight);
+      requestAnimationFrame(() => syncing = false);
+    });
+  });
+  renderBoth();
+}
+$("#v19Split").onclick = openSplit;
+
+/* ---------- 4. share menu: mail / Drive / WhatsApp, no auto-send ---------- */
+async function openShare(){
+  if (!S.path) { toast("Open a day folder first", "warn", 2200); return; }
+  openToolModal("📤 Share PDF",
+    '<p class="sub">Loading built PDFs…</p>',
+    '<button class="btn" id="shClose0">Close</button>');
+  $("#shClose0").onclick = closeToolModal;
+  const r = await api("pdf_pdf_list", { path: S.path });
+  const pdfs = (r && r.pdfs) || [];
+  if (!pdfs.length) {
+    $("#tmBody").innerHTML = `<p>No built PDF in this day's <b>OutputPDF</b> yet.</p>
+      <p class="sub">Build one first — 💾 Save PDF for the open category, or ⚡ Quick PDF for all of them — then share it here.</p>`;
+    $("#tmFoot").innerHTML =
+      '<button class="btn pri" id="shSave">💾 Save PDF</button>' +
+      '<button class="btn" id="shQuick">⚡ Quick PDF</button>' +
+      '<button class="btn" id="shClose">Close</button>';
+    $("#shClose").onclick = closeToolModal;
+    $("#shSave").onclick = () => { closeToolModal(); savePdf(); };
+    $("#shQuick").onclick = () => { closeToolModal(); $("#quickPdf").click(); };
+    return;
+  }
+  const def = pdfs.some(p => p.name === S.pdf) ? S.pdf : pdfs[0].name;
+  $("#tmBody").innerHTML = `
+    <div class="tm-row"><span>PDF</span>
+      <select id="shSel" class="grow">${pdfs.map(p =>
+        `<option value="${esc(p.name)}"${p.name === def ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
+      </select></div>
+    <p class="sub" id="shInfo">…</p>
+    <div class="share-grid">
+      <button class="btn" id="shMail">✉️ Email</button>
+      <button class="btn" id="shDrive">☁️ Google Drive</button>
+      <button class="btn" id="shWhats">💬 WhatsApp</button>
+      <button class="btn" id="shShow">📁 Show file</button>
+      <button class="btn" id="shCopyMsg">📋 Copy message</button>
+      <button class="btn" id="shCopyPath">📋 Copy file path</button>
+    </div>
+    <p class="sub"><b>Nothing is sent automatically.</b> Each button only opens
+    the compose / share window — attach the PDF there (📁 Show file makes it
+    easy to drag in), check it, and press Send yourself.</p>
+    <div class="v19-row"><input class="v19-code" id="shPath" readonly>
+      <button class="btn small" id="shFolder">Open Output folder</button></div>`;
+  $("#tmFoot").innerHTML = '<button class="btn pri" id="shClose">Done</button>';
+  $("#shClose").onclick = closeToolModal;
+  let cur = null;
+  async function loadInfo(){
+    const x = await api("pdf_share_info",
+      { path: S.path, name: $("#shSel").value });
+    if (!x.ok) { $("#shInfo").textContent = x.error || "Could not read PDF.";
+                 cur = null; return; }
+    cur = x;
+    $("#shInfo").textContent =
+      (x.pages ? x.pages + " pages · " : "") + x.size_text +
+      " · built " + new Date(x.modified * 1000).toLocaleString();
+    $("#shPath").value = x.path;
+  }
+  $("#shSel").onchange = loadInfo;
+  await loadInfo();
+  const need = () => { if (!cur) toast("Pick a built PDF first", "warn", 2000);
+                       return !!cur; };
+  $("#shMail").onclick = async () => { if (!need()) return;
+    await openUrl("mailto:?subject=" + encodeURIComponent(cur.subject) +
+                  "&body=" + encodeURIComponent(cur.body));
+    toast("✉️ Mail compose opened — attach the PDF, then Send", "ok", 4200); };
+  $("#shDrive").onclick = async () => { if (!need()) return;
+    await openUrl("https://drive.google.com/drive/my-drive");
+    toast("☁️ Drive opened — upload the PDF there (📁 Show file to find it)", "ok", 4200); };
+  $("#shWhats").onclick = async () => { if (!need()) return;
+    await openUrl("https://wa.me/?text=" +
+                  encodeURIComponent(cur.whatsapp_text));
+    toast("💬 WhatsApp opened — attach the PDF in the chat, then Send", "ok", 4200); };
+  $("#shShow").onclick = async () => { if (!need()) return;
+    const x = await api("pdf_open", { path: cur.path });
+    if (!x.ok) toast(x.error || "Could not show file", "error", 3500); };
+  $("#shFolder").onclick = async () => { if (!need()) return;
+    const x = await api("pdf_open", { path: cur.folder });
+    if (!x.ok) toast(x.error || "Could not open folder", "error", 3500); };
+  $("#shCopyMsg").onclick = () => { if (need())
+    copyText(cur.subject + "\n\n" + cur.body, "Message copied ✓"); };
+  $("#shCopyPath").onclick = () => { if (need())
+    copyText(cur.path, "File path copied ✓"); };
+}
+$("#v19Share").onclick = openShare;
+
+/* ---------- 11. calendar view of date folders ---------- */
+let calY = 0, calM = 0;
+function openCalendar(){
+  const now = new Date(); calY = now.getFullYear(); calM = now.getMonth() + 1;
+  const m = (S.path || "").match(/(\d{2})-(\d{2})-(\d{4})/);
+  if (m) { calM = +m[2]; calY = +m[3]; }
+  openToolModal("📅 Calendar — day folders",
+    '<div id="calWrap"><p class="sub">Loading…</p></div>',
+    '<button class="btn" id="calToday" style="margin-right:auto">Today</button>' +
+    '<button class="btn pri" id="calClose">Close</button>');
+  $("#calClose").onclick = closeToolModal;
+  $("#calToday").onclick = () => {
+    const n = new Date(); calY = n.getFullYear(); calM = n.getMonth() + 1;
+    drawCal();
+  };
+  drawCal();
+}
+async function drawCal(){
+  const wrap = $("#calWrap"); if (!wrap) return;
+  const r = await api("pdf_calendar", { year: calY, month: calM });
+  if (!r.ok) { wrap.innerHTML = "<p>" + esc(r.error || "Calendar failed") + "</p>"; return; }
+  const firstDow = (new Date(calY, calM - 1, 1).getDay() + 6) % 7; // Mon first
+  let html = `<div class="cal-head">
+      <button class="btn small" id="calPrev" title="Previous month">‹</button>
+      <b>${esc(r.label)}</b>
+      <button class="btn small" id="calNext" title="Next month">›</button></div>
+    <div class="cal-grid">` +
+    ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]
+      .map(d => `<div class="cal-dow">${d}</div>`).join("") +
+    "<div></div>".repeat(firstDow);
+  html += r.days.map(d => {
+    const cls = ["cal-day", d.exists ? "has" : "", d.today ? "today" : "",
+                 d.path && d.path === S.path ? "sel" : "",
+                 d.future ? "future" : ""].join(" ");
+    const sub = d.exists
+      ? (d.pdfs ? d.pdfs + " PDF" + (d.pdfs > 1 ? "s" : "") + " built"
+                : "folder · no PDF yet")
+      : (d.today ? "no folder yet — tap to create" : "no folder");
+    return `<button class="${cls}" data-date="${d.date}"
+      data-path="${esc(d.path)}" data-exists="${d.exists ? 1 : 0}"
+      data-today="${d.today ? 1 : 0}" title="${esc(d.path || d.date)}">
+      ${d.day}${d.pdfs ? '<span class="dot"></span>' : ""}
+      <small>${sub}</small></button>`;
+  }).join("");
+  html += `</div><p class="sub" style="margin-top:12px">Archive: ${esc(r.base)}<br>
+    Tap a highlighted day to open it. Green dot = PDFs already built.</p>`;
+  wrap.innerHTML = html;
+  $("#calPrev").onclick = () => {
+    calM--; if (calM < 1) { calM = 12; calY--; } drawCal(); };
+  $("#calNext").onclick = () => {
+    calM++; if (calM > 12) { calM = 1; calY++; } drawCal(); };
+  $$(".cal-day", wrap).forEach(b => b.onclick = async () => {
+    if (b.dataset.exists === "1" && b.dataset.path) {
+      closeToolModal(); setPath(b.dataset.path, true); loadDays();
+    } else if (b.dataset.today === "1") {
+      const x = await api("pdf_create_today");
+      if (x.ok && x.path) {
+        toast("Today's folder ready ✓", "ok", 2000);
+        closeToolModal(); await loadDays(); setPath(x.path, true);
+      } else toast(x.error || "Could not create folder", "error", 4000);
+    } else toast("No day folder for " + b.dataset.date, "warn", 2400);
+  });
+}
+$("#v19Cal").onclick = openCalendar;
+
+/* ---------- 6. plugin / MCP status panel ---------- */
+async function openMcp(){
+  openToolModal("🔌 Plugin / MCP status",
+    '<p class="sub">Checking…</p>',
+    '<button class="btn pri" id="mcpClose0">Close</button>');
+  $("#mcpClose0").onclick = closeToolModal;
+  const r = await api("pdf_mcp_status");
+  if (!r.ok) { $("#tmBody").innerHTML =
+    "<p>" + esc(r.error || "Status check failed") + "</p>"; return; }
+  const tools = (r.tools || []).map(t =>
+    `<div class="v19-row"><b style="min-width:170px">${esc(t.name)}</b>
+     <span class="grow sub">${esc(t.description)}</span></div>`).join("");
+  const plugins = (r.plugins || []).length
+    ? r.plugins.map(p => `<div class="v19-row"><span class="grow">🧩 ${esc(p.name)}</span>
+        <span class="sub">${Math.max(1, Math.round(p.size / 1024))} KB · detected</span></div>`).join("")
+    : '<p class="sub">No plugin files detected yet.</p>';
+  $("#tmBody").innerHTML = `
+    <div class="v19-row"><span class="grow"><span class="v19-dot"></span>
+      <b>Local MCP server — Ready</b> · ${r.tool_count} tools · v${esc(r.version)}</span>
+      <span class="sub">${r.frozen ? "Windows EXE" : "from source"} · Python ${esc(r.python)}</span></div>
+    <p class="sub">MCP runs over <b>stdio on this PC only</b>: it starts when your
+    AI client (Claude Code, Muse…) launches the command below — it is
+    not a background server inside the app, and nothing is exposed online.</p>
+    <div class="v19-row"><span style="min-width:120px">MCP command</span>
+      <input class="v19-code" id="mcpCmd" readonly value="${esc(r.command)}">
+      <button class="btn small" id="mcpCopyCmd">Copy</button></div>
+    <div class="v19-row"><span style="min-width:120px">Claude Code</span>
+      <input class="v19-code" id="mcpClaude" readonly value="${esc(r.claude_command)}">
+      <button class="btn small" id="mcpCopyClaude">Copy</button></div>
+    <h4 style="margin:16px 0 4px">🧩 Plugins</h4>
+    ${plugins}
+    <p class="sub">Plugin folder: ${esc(r.plugin_dir)}<br>
+    Files there are <b>detected and listed only — never auto-run</b>, for safety.</p>
+    <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:650">
+      All ${r.tool_count} MCP tools</summary>
+      <div style="max-height:34vh;overflow-y:auto;margin-top:6px">${tools}</div>
+    </details>`;
+  $("#tmFoot").innerHTML =
+    '<button class="btn" id="mcpOpenPlugins">📁 Open plugin folder</button>' +
+    '<button class="btn pri" id="mcpClose">Done</button>';
+  $("#mcpClose").onclick = closeToolModal;
+  $("#mcpCopyCmd").onclick = () => copyText(r.command, "MCP command copied ✓");
+  $("#mcpCopyClaude").onclick = () =>
+    copyText(r.claude_command, "Claude Code command copied ✓");
+  $("#mcpOpenPlugins").onclick = async () => {
+    const x = await api("pdf_open", { path: r.plugin_dir });
+    if (!x.ok) toast(x.error || "Could not open plugin folder", "error", 3500);
+  };
+}
+$("#v19Mcp").onclick = openMcp;
+
+/* ---------- 14+15. About / What's new + settings update card ---------- */
+async function openAbout(auto){
+  const r = await api("pdf_about");
+  const v = (r && r.version) || APP_V;
+  const entries = ((r && r.changelog) || []).map((e, i) =>
+    `<div class="cl-entry"><h4>v${esc(e.version)}
+       <span class="sub" style="font-weight:400">${esc(e.date || "")}</span>
+       ${i === 0 ? '<span class="tm-tag ok">new</span>' : ""}</h4>
+     <ul>${(e.items || []).map(x => "<li>" + esc(x) + "</li>").join("")}</ul></div>`
+  ).join("");
+  const updMsg = r && r.update && r.update.message
+    ? `<p class="sub" id="aboutUpd">${esc(r.update.message)}</p>` : "";
+  openToolModal(auto ? "🎉 What's new in PDF Maker v" + v : "ℹ️ About PDF Maker", `
+    <div style="text-align:center;margin-bottom:8px">
+      <img src="${APP_ICON}" alt="" style="width:64px;height:64px;border-radius:15px">
+      <h3 style="margin:8px 0 2px">PDF Maker v${esc(v)}</h3>
+      <p class="sub" style="margin:0">Reorder news pages → Save PDF.
+      Updates itself automatically — no manual downloads.</p>
+    </div>${updMsg}${entries}`,
+    '<button class="btn" id="aboutCheck">🔄 Check for updates</button>' +
+    '<button class="btn" id="aboutRepo">GitHub repo</button>' +
+    '<button class="btn pri" id="aboutClose">' +
+    (auto ? "Got it ✓" : "Close") + "</button>");
+  $("#aboutClose").onclick = closeToolModal;
+  $("#aboutCheck").onclick = () => {
+    checkUpdates(true);
+    toast("Checking for updates…", "", 2000);
+  };
+  $("#aboutRepo").onclick = () =>
+    openUrl((r && r.repo) || "https://github.com/toorturay-blip/PDF-maker");
+  api("pdf_ui_save", { ui: { last_seen_version: v } });
+}
+function injectSettings19(){
+  const grid = $("#setBody .set-grid");
+  if (!grid || $("#v19AboutCard")) return;
+  const card = document.createElement("div");
+  card.className = "card"; card.id = "v19AboutCard";
+  card.innerHTML = `<h4>About &amp; more</h4>
+    <p class="sub" style="margin-top:0">PDF Maker v${APP_V} — split view,
+    share menu, calendar, gestures, favourite tools.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn small" id="v19Check">🔄 Check for updates</button>
+      <button class="btn small" id="v19About">ℹ️ About / What's new</button>
+      <button class="btn small" id="v19McpSet">🔌 Plugin / MCP status</button>
+      <button class="btn small" id="v19CalSet">📅 Calendar</button>
+    </div>
+    <label class="switch-row" style="margin-top:10px">
+      <span>🚀 Performance mode (animations off, max speed)</span>
+      <span class="switch"><input type="checkbox" id="v19PerfSet">
+      <span class="track"></span></span></label>`;
+  grid.appendChild(card);
+  $("#v19Check").onclick = () => checkUpdates(true);
+  $("#v19About").onclick = () => openAbout(false);
+  $("#v19McpSet").onclick = openMcp;
+  $("#v19CalSet").onclick = openCalendar;
+  const sw = $("#v19PerfSet"); sw.checked = perfOn;
+  sw.onchange = () => applyPerf(sw.checked);
+}
+const _loadSettings19 = loadSettings;
+loadSettings = async function(force){
+  await _loadSettings19(force);
+  injectSettings19();
+};
+
+/* ---------- 12. favourite tools bar (pin editor tools) ---------- */
+const FAV_DEFS = [
+  ["view","👁 View","#lbToolView"],["crop","✂ Crop","#lbToolCrop"],
+  ["pad","▭ Pad","#lbToolPad"],
+  ["marquee","▭ Select",'[data-ps="marquee"]'],
+  ["ellipse","◯ Ellipse",'[data-ps="ellipse"]'],
+  ["lasso","➰ Lasso",'[data-ps="lasso"]'],
+  ["wand","🪄 Wand",'[data-ps="wand"]'],
+  ["draw","🖌 Brush",'[data-ps="draw"]'],
+  ["erase","🧽 Eraser",'[data-ps="erase"]'],
+  ["clone","⎘ Clone",'[data-ps="clone"]'],
+  ["text","T Text",'[data-ps="text"]'],
+  ["highlight","🖍 Highlight",'[data-ps="highlight"]'],
+  ["redact","■ Redact",'[data-ps="redact"]'],
+  ["rect","▢ Rect",'[data-ps="rect"]'],
+  ["line","╱ Line",'[data-ps="line"]'],
+  ["selErase","Erase sel","#psSelErase"],["selHi","Hi sel","#psSelHi"],
+  ["selRedact","Redact sel","#psSelRedact"],
+  ["rotL","⟲ Rot","#psRotL"],["rotR","⟳ Rot","#psRotR"],
+  ["flipH","⇋ Flip","#psFlipH"],["flipV","⇅ Flip","#psFlipV"],
+  ["compare","◐ Compare","#lbCmpBtn"],["fit","Fit","#lbFit"],
+  ["apply","✓ Apply","#lbApply"],["delete","🗑 Delete","#lbDelete"],
+];
+let favs = null;
+try { favs = JSON.parse(localStorage.getItem("pm_fav_tools") || "null"); }
+catch(_){}
+if (!Array.isArray(favs) || !favs.length)
+  favs = ["crop", "draw", "highlight", "text"];
+const lbPanel19 = $("#lbPanel");
+const favWrap = document.createElement("div");
+favWrap.id = "favWrap";
+favWrap.innerHTML = `<h4>⭐ Favourite tools</h4><div id="favBar"></div>
+  <button class="btn small" id="favPin" style="width:100%;margin-top:8px">
+  📌 Pin current tool</button>
+  <p class="fav-hint">Right-click any editor tool to pin / unpin it.
+  Right-click a favourite to remove it. Pinch to zoom, swipe ◀ ▶ for pages.</p>`;
+if (lbPanel19) lbPanel19.prepend(favWrap);
+function saveFavs(){
+  localStorage.setItem("pm_fav_tools", JSON.stringify(favs));
+  api("pdf_ui_save", { ui: { fav_tools: JSON.stringify(favs) } });
+}
+function drawFavs(){
+  const bar = $("#favBar"); if (!bar) return;
+  bar.innerHTML = favs.map(id => {
+    const d = FAV_DEFS.find(x => x[0] === id);
+    if (!d) return "";
+    const on = typeof LB !== "undefined" && LB.tool === id;
+    return `<button class="btn small${on ? " on" : ""}" data-fav="${id}"
+      title="${esc(d[1])} — right-click to unpin">${esc(d[1])}</button>`;
+  }).join("") || '<span class="sub">No favourites yet — pin a tool below.</span>';
+  $$("#favBar [data-fav]").forEach(b => {
+    b.onclick = () => {
+      const d = FAV_DEFS.find(x => x[0] === b.dataset.fav);
+      const target = d && $(d[2]);
+      if (target) target.click();
+      setTimeout(drawFavs, 60);
+    };
+    b.oncontextmenu = e => { e.preventDefault(); toggleFav(b.dataset.fav); };
+  });
+}
+function toggleFav(id){
+  const d = FAV_DEFS.find(x => x[0] === id);
+  if (!d) return;
+  if (favs.includes(id)) {
+    favs = favs.filter(x => x !== id);
+    toast("Unpinned " + d[1], "", 1600);
+  } else {
+    favs.push(id);
+    toast("⭐ Pinned " + d[1] + " to favourites", "ok", 1800);
+  }
+  saveFavs(); drawFavs();
+}
+const favPinBtn = $("#favPin");
+if (favPinBtn) favPinBtn.onclick = () => {
+  const id = (typeof LB !== "undefined" && LB.tool) || "view";
+  if (favs.includes(id)) toast("Already in favourites ⭐", "", 1600);
+  else toggleFav(id);
+};
+if (lbPanel19) lbPanel19.addEventListener("contextmenu", e => {
+  if (e.target.closest("#favBar")) return; // handled per-button
+  const btn = e.target.closest("button"); if (!btn) return;
+  const d = FAV_DEFS.find(x => { try { return btn.matches(x[2]); }
+                                 catch(_){ return false; } });
+  if (d) { e.preventDefault(); toggleFav(d[0]); }
+});
+const _lbSync19 = lbSyncPanel;
+lbSyncPanel = function(){ _lbSync19(); drawFavs(); };
+drawFavs();
+
+/* ---------- 8. gestures: pinch zoom + swipe page (editor) ---------- */
+(function gestures(){
+  const stage = $("#lbStage"); if (!stage) return;
+  const pointers = new Map();
+  let pinch = null, swipe = null;
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  stage.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse") return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const pts = [...pointers.values()];
+      pinch = { d: Math.max(10, dist(pts[0], pts[1])), scale: LB.scale,
+                tx: LB.tx, ty: LB.ty,
+                mx: (pts[0].x + pts[1].x) / 2,
+                my: (pts[0].y + pts[1].y) / 2 };
+      LB.drag = null; swipe = null; // cancel pan/draw under the pinch
+      e.preventDefault(); e.stopPropagation();
+    } else if (pointers.size === 1) {
+      swipe = { x: e.clientX, y: e.clientY, t: Date.now(),
+                tool: LB.tool, scale: LB.scale };
+    }
+  }, true);
+  stage.addEventListener("pointermove", e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinch || pointers.size < 2) return;
+    const pts = [...pointers.values()];
+    const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+    LB.scale = Math.max(0.2, Math.min(12,
+      pinch.scale * dist(pts[0], pts[1]) / pinch.d));
+    LB.tx = pinch.tx + (mx - pinch.mx);
+    LB.ty = pinch.ty + (my - pinch.my);
+    const canvas = $("#lbCanvas");
+    if (canvas) canvas.style.transform =
+      `translate(${LB.tx}px,${LB.ty}px) scale(${LB.scale})`;
+    const z = $("#lbZoom"), zv = $("#lbZoomV");
+    if (z) z.value = Math.min(300, Math.round(LB.scale * 100));
+    if (zv) zv.textContent = Math.round(LB.scale * 100) + "%";
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+  function endPointer(e){
+    const wasPinch = !!pinch;
+    pointers.delete(e.pointerId);
+    if (wasPinch && pointers.size < 2) { pinch = null; lbLayout(); }
+    if (!wasPinch && swipe && pointers.size === 0) {
+      const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      const dt = Date.now() - swipe.t;
+      // Horizontal swipe in View at fit zoom = previous / next page.
+      // (Zoomed in, the same drag pans instead — swipe stays out.)
+      if (swipe.tool === "view" && swipe.scale <= 1.05 &&
+          Math.abs(dx) > 70 && Math.abs(dy) < 55 && dt < 700) {
+        LB.tx = 0; LB.ty = 0; lbLayout();
+        lbNav(dx < 0 ? 1 : -1);
+      }
+      swipe = null;
+    }
+  }
+  stage.addEventListener("pointerup", endPointer, true);
+  stage.addEventListener("pointercancel", endPointer, true);
+  stage.addEventListener("gesturestart", e => e.preventDefault());
+})();
+
+/* ---------- command palette + shortcuts note ---------- */
+try {
+  CMDS.push(
+    ["◫ Split view", () => openSplit()],
+    ["📤 Share PDF", () => openShare()],
+    ["📅 Calendar", () => openCalendar()],
+    ["🔌 Plugin / MCP status", () => openMcp()],
+    ["🚀 Performance mode", () => applyPerf(!perfOn)],
+    ["ℹ️ About / What's new", () => openAbout(false)],
+    ["🔄 Check for updates", () => checkUpdates(true)]);
+} catch(_){}
+const ko = $("#keysOverlay p");
+if (ko) ko.innerHTML +=
+  "<br>Editor: pinch = zoom · swipe ◀ ▶ = page · right-click tool = pin ⭐";
+
+/* ---------- first launch after update: What's-new popup ---------- */
+setTimeout(async () => {
+  try {
+    const r = await api("pdf_config");
+    const ui = (r && r.cfg && r.cfg.ui_state) || {};
+    if (ui.perf_mode !== undefined && !!ui.perf_mode !== perfOn)
+      applyPerf(!!ui.perf_mode, true);
+    if (ui.fav_tools && !localStorage.getItem("pm_fav_tools")) {
+      try { const f = JSON.parse(ui.fav_tools);
+            if (Array.isArray(f) && f.length) { favs = f; drawFavs(); } }
+      catch(_){}
+    }
+    const seen = ui.last_seen_version || "";
+    if (seen === APP_V) return;
+    if (!seen && !ui.onboarded) {
+      // Fresh install: onboarding tour instead of a changelog.
+      api("pdf_ui_save", { ui: { last_seen_version: APP_V } });
+      return;
+    }
+    openAbout(true);
+  } catch(_){}
+}, 1100);
 })();
 
 (async function init() {

@@ -1,10 +1,31 @@
-# PDF Maker (standalone) — v1.8.1
+# PDF Maker (standalone) — v1.9.0
 
 ## ⬇ Download the Windows app
 
 **[Download PDFMaker.exe](https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe)** — no installation, just double-click to run.
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
+
+## Split / Share / Calendar / Perf pack (v1.9.0)
+- ◫ **Split view**: two PDFs side by side (current order vs newspaper
+  order), synced scrolling, swap sides, Open either as the main PDF.
+- 📤 **Share menu**: Email / Google Drive / WhatsApp in one place for a
+  built PDF — buttons only open the compose/share window, nothing is
+  ever auto-sent; attach the PDF there (📁 Show file helps). Copy
+  message / file path included.
+- 🔌 **Plugin / MCP status panel**: local MCP readiness, tool list,
+  copy-ready MCP + Claude Code commands, plugin folder contents
+  (detected/listed only, never auto-run).
+- 🚀 **Performance mode** toggle: animations/transitions/shadows off,
+  fast thumbnails, instant counters — maximum speed. Remembered.
+- 🤏 **Gestures** in the editor: pinch to zoom (two fingers), swipe
+  ◀ ▶ to change page at fit zoom (zoomed-in drag still pans).
+- 📅 **Calendar view**: month grid of day folders with built-PDF
+  counts; tap a day to open it, tap today to create its folder.
+- ⭐ **Favourite tools bar** in the editor: pin tools (📌 Pin current,
+  or right-click any tool; right-click a favourite to unpin).
+- 🔄 **Check for updates** button in Settings (plus About card), and a
+  **What's new** popup on first launch after an update.
 
 ## UI pack 2 (v1.8.1)
 - Page scrubber rail, category colour dots, build-time estimate,
