@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.1.2"
+VERSION = "2.1.3"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,9 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.1.3", "date": "2026-12-31", "items": [
+        "Fixed garbled headings/buttons (boxes between letters) from the icon pass",
+    ]},
     {"version": "2.1.2", "date": "2026-12-31", "items": [
         "No emoji anywhere in the app - clean SVG line icons and plain text only",
     ]},
@@ -7268,86 +7271,51 @@ setTimeout(async () => {
 });
 const _ss=$("#sideSearch"); if(_ss) _ss.onclick=openCmd;
 
-/* v2.1.1: replace emoji icons with clean SVG line icons */
-const _ICON_PATHS={
-"\u{1F4BE}":'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',
-"\u{26A1}":'<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/>',
-"\u{1F5D1}":'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
-"\u{1F319}":'<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
-"":'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
-"\u{1F50A}":'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
-"\u{1F507}":'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="m16 9 6 6M22 9l-6 6"/>',
-"":'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
-"\u{1F504}":'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5"/>',
-"\u{1F4C1}":'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-"":'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
-"⭐":'<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z"/>',
-"\u{1F4CC}":'<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v8"/>',
-"\u{1F441}":'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/>',
-"":'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8 20 19M8.5 16 20 5"/>',
-"\u{1F3F7}":'<path d="M3 12V4h8l9 9-8 8-9-9z"/><circle cx="7.5" cy="8.5" r="1.4"/>',
-"":'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
-"":'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0M9 11h6M9 15h6"/>',
-"\u{1F4E4}":'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
-"\u{1F50C}":'<path d="M9 3v6M15 3v6M6 9h12v3a6 6 0 0 1-12 0zM12 18v3"/>',
-"\u{1F680}":'<path d="M12 15c5-4 7-9 7-13-4 0-9 2-13 7l-2 6 6-2z"/><circle cx="14" cy="9" r="2"/><path d="M5 15c-2 1-3 4-3 6 2 0 5-1 6-3"/>',
-"":'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
-"":'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 3 3 3-3 5 5"/>',
-"":'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
-"\u{1F4AC}":'<path d="M4 5h16v11H9l-5 4z"/>',
-"":'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
-"\u{2601}\u{FE0F}":'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 12a3.5 3.5 0 0 0 1 6z"/>',
-"\u{1F393}":'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 12 1.5 12 0v-5M22 9v6"/>',
-"\u{1F9E9}":'<path d="M9 4a2 2 0 1 1 4 0h6v6a2 2 0 1 0 0 4v6h-6a2 2 0 1 0-4 0H3v-6a2 2 0 1 0 0-4V4z"/>',
-"\u{1FA84}":'<path d="m5 19 11-11M15 4l.6 1.8L17.5 6l-1.9.6L15 8.5l-.6-1.9L12.5 6l1.9-.2zM20 10l.4 1.2L21.6 11.6l-1.2.4L20 13.2l-.4-1.2-1.2-.4 1.2-.4z"/>',
-"\u{1F58C}":'<path d="m14 5 5 5L10 19H5v-5zM12 7l5 5"/>',
-"":'<rect x="4" y="9" width="16" height="10" rx="3"/><path d="M8 13h.01M12 16h.01M16 13h.01"/>',
-"\u{1F58D}":'<path d="m5 19 1-4L16 5l3 3L9 18zM14 7l3 3"/>',
-"\u{1F32B}":'<path d="M4 10h13M6 14h14M4 18h11"/>',
-"\u{1F44B}":'<path d="M8 12V6a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-4l-1.6-3A1.6 1.6 0 0 1 4 10.5L6 13"/>'
+/* v2.1.3: clean SVG line icons by name. No text-node rewriting:
+   the v2.1.1 deEmoji pass had empty-string keys, so split("") put
+   marker characters between every letter (tofu boxes). Removed. */
+const _ICONS={
+save:'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',
+bolt:'<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/>',
+trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+moon:'<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
+sound:'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/>',
+search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+refresh:'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5"/>',
+folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+pin:'<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v8"/>',
+tag:'<path d="M3 12V4h8l9 9-8 8-9-9z"/><circle cx="7.5" cy="8.5" r="1.4"/>',
+clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+clip:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 11h6M9 15h6"/>',
+plug:'<path d="M9 3v6M15 3v6M6 9h12v3a6 6 0 0 1-12 0zM12 18v3"/>',
+edit:'<path d="m5 19 1-4L16 5l3 3L9 18zM14 7l3 3"/>',
+chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+cap:'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 12 1.5 12 0v-5M22 9v6"/>'
 };
-function _svgIcon(e){return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(_ICON_PATHS[e]||"")+'</svg>';}
-function deEmoji(root){
-  (root||document).querySelectorAll("button,h4,.side-label,.cmd-item").forEach(el=>{
-    if(el.dataset.deEmojied) return;
-    let changed=false;
-    el.childNodes.forEach(n=>{
-      if(n.nodeType!==3) return;
-      let t=n.textContent;
-      for(const e of Object.keys(_ICON_PATHS)){
-        if(t.includes(e)){ t=t.split(e).join("\u0001"+e+"\u0002"); changed=true; }
-      }
-      if(changed) n.textContent=t;
-    });
-    if(changed){
-      el.innerHTML=el.innerHTML.replace(/\u0001([^\u0002]+)\u0002/g,(m,e)=>_svgIcon(e));
-      el.dataset.deEmojied="1";
-    }
-  });
-}
-deEmoji(document);
-new MutationObserver(()=>deEmoji(document)).observe(document.body,{childList:true,subtree:true});
-
-
-/* v2.1.2: SVG icons by id/keyword (zero emoji in app) */
-const _BTN_ICONS={quickPdf:"\u{26A1}",sidePrimary:"\u{1F4BE}",roSave:"\u{1F4BE}",roReport:"\u{26A1}",
-themeBtn:"\u{1F319}",soundBtn:"\u{1F50A}",roQuality:"\u{1F50D}",roDup:"\u{1F4CB}",roEditPdf:"\u{270F}",
-lbDelete:"\u{1F5D1}",cUpd:"\u{1F504}",v19Check:"\u{1F504}",aboutCheck:"\u{1F504}",v19McpSet:"\u{1F50C}",
-v19CalSet:"\u{1F4C5}",v18Rename:"\u{1F3F7}",v18Hist:"\u{1F558}",v18Tour:"\u{1F393}"};
-const _KW_ICONS=[[/delete/i,"\u{1F5D1}"],[/save/i,"\u{1F4BE}"],[/quick pdf/i,"\u{26A1}"],
-[/check for updates/i,"\u{1F504}"],[/calendar/i,"\u{1F4C5}"],[/history/i,"\u{1F558}"],
-[/rename/i,"\u{1F3F7}"],[/copy/i,"\u{1F4CB}"],[/open/i,"\u{1F4C1}"],[/whatsapp/i,"\u{1F4AC}"],
-[/focus/i,"\u{1F3AF}"],[/pin/i,"\u{1F4CC}"],[/tour/i,"\u{1F393}"]];
+function _svgIcon(name){const d=_ICONS[name];return d?'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>':"";}
+const _BTN_ICONS={quickPdf:"bolt",sidePrimary:"save",roSave:"save",roReport:"bolt",
+themeBtn:"moon",soundBtn:"sound",roQuality:"search",roDup:"clip",roEditPdf:"edit",
+lbDelete:"trash",cUpd:"refresh",v19Check:"refresh",aboutCheck:"refresh",v19McpSet:"plug",
+v19CalSet:"calendar",v18Rename:"tag",v18Hist:"clock",v18Tour:"cap"};
+const _KW_ICONS=[[/delete/i,"trash"],[/save/i,"save"],[/quick pdf/i,"bolt"],
+[/check for updates/i,"refresh"],[/calendar/i,"calendar"],[/history/i,"clock"],
+[/rename/i,"tag"],[/copy/i,"clip"],[/whatsapp/i,"chat"],
+[/focus/i,"target"],[/pin/i,"pin"],[/tour/i,"cap"]];
 function addIcons(root){
   (root||document).querySelectorAll("button").forEach(b=>{
-    if(b.querySelector("svg")||b.dataset.iconed) return;
+    if(b.querySelector("svg.ic")||b.dataset.iconed) return;
     let k=_BTN_ICONS[b.id];
     if(!k){ for(const [re,ic] of _KW_ICONS){ if(re.test(b.textContent)){k=ic;break;} } }
-    if(k && _ICON_PATHS[k]){ b.insertAdjacentHTML("afterbegin",_svgIcon(k)); b.dataset.iconed="1"; }
+    if(k){ b.insertAdjacentHTML("afterbegin",_svgIcon(k)); b.dataset.iconed="1"; }
   });
 }
 addIcons(document);
-new MutationObserver(()=>addIcons(document)).observe(document.body,{childList:true,subtree:true});
+let _iconTimer=null;
+new MutationObserver(()=>{ if(_iconTimer) return;
+  _iconTimer=setTimeout(()=>{_iconTimer=null; addIcons(document);},120);
+}).observe(document.body,{childList:true,subtree:true});
 
 loadPlan(); loadSettings(false); poll();
   checkUpdates(false);  // auto-update check on startup (background)
