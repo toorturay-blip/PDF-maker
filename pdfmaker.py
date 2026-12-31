@@ -7,7 +7,7 @@
 #
 # Runs a tiny local web server on 127.0.0.1 and shows the UI in its own
 # native desktop window (pywebview / WebView2 on Windows) -- no browser.
-# If the native window is unavailable it falls back to the default browser;
+# If the native window is unavailable it logs why and ASKS before using a browser;
 # --browser forces browser mode, --no-window serves headless (testing).
 # Dependencies: Pillow + reportlab + pywebview. Package to PDFMaker.exe with
 # build.bat (PyInstaller --onefile); the UI is embedded below, so the exe
@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,10 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.0.1", "date": "2026-12-31", "items": [
+        "🪟 Always opens in its own app window — no more silent jump to Chrome/localhost",
+        "🩺 If the window cannot open, you now see why (and a log file is saved)",
+    ]},
     {"version": "2.0.0", "date": "2026-12-31", "items": [
         "✨ Premium redesign — design tokens, typography + spacing system",
         "🧭 Cleaner sidebar, toolbar, cards, buttons and dark theme",
@@ -7581,6 +7585,162 @@ def _window_geometry(screens=None):
             min(860, w), min(560, h))
 
 
+# ---------------------------------------------------------------------------
+# Native-window startup diagnostics. The EXE is windowed (no console), so a
+# print() explaining a browser fallback is invisible -- that is how v2.0.0
+# could open in Chrome at 127.0.0.1 with no visible reason. Now: log to a
+# file, retry once with safe defaults, and never open a browser silently.
+WEBVIEW2_DOWNLOAD_URL = "https://developer.microsoft.com/en-us/microsoft-edge/webview2/"
+
+
+def _startup_log_path():
+    try:
+        d = _config_dir()
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, "pdfmaker.log")
+    except Exception:
+        return os.path.join(tempfile.gettempdir(), "pdfmaker.log")
+
+
+def _log_startup(msg):
+    line = f"{_dt.datetime.now().isoformat(timespec='seconds')} {msg}"
+    print(line, flush=True)
+    try:
+        with open(_startup_log_path(), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+
+
+def _webview2_installed():
+    """True/False on Windows (registry check), None elsewhere/unknown."""
+    if not sys.platform.startswith("win"):
+        return None
+    try:
+        import winreg
+    except Exception:
+        return None
+    guid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"  # WebView2 Runtime
+    for hive, sub in (
+        (winreg.HKEY_LOCAL_MACHINE,
+         "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\" + guid),
+        (winreg.HKEY_LOCAL_MACHINE,
+         "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\" + guid),
+        (winreg.HKEY_CURRENT_USER,
+         "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\" + guid),
+    ):
+        try:
+            with winreg.OpenKey(hive, sub) as k:
+                pv, _ = winreg.QueryValueEx(k, "pv")
+                if pv and str(pv) not in ("0.0.0.0", ""):
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def _ask_user(title, message):
+    """Native Yes/No dialog (Windows MessageBox; tkinter elsewhere).
+    Returns True only on an explicit Yes. No dialog available -> False,
+    so we never silently fall back to a browser."""
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            # MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND
+            return ctypes.windll.user32.MessageBoxW(
+                None, message, title, 0x4 | 0x30 | 0x10000) == 6  # IDYES
+        except Exception:
+            return False
+    try:
+        import tkinter
+        from tkinter import messagebox
+        root = tkinter.Tk(); root.withdraw()
+        try:
+            return bool(messagebox.askyesno(title, message))
+        finally:
+            root.destroy()
+    except Exception:
+        return False
+
+
+def _run_native_window(url):
+    """Open the pywebview window; blocks until closed. Raises on failure.
+    First attempt uses saved geometry/icon/close-confirm; if anything
+    fails BEFORE the GUI loop starts, retry once with bare defaults so a
+    cosmetic option can never push the app into a browser."""
+    import webview  # ImportError here = pywebview not bundled
+
+    def build(full):
+        global _WINDOW
+        screens = []
+        try:
+            screens = list(getattr(webview, "screens", []) or [])
+        except Exception:
+            screens = []
+        w, h, x, y, min_w, min_h = _window_geometry(screens)
+        if full:
+            try:
+                win = (load_config().get("ui_state") or {}).get("win") or {}
+                if win.get("w", 0) >= 640 and win.get("h", 0) >= 480:
+                    w, h = int(win["w"]), int(win["h"])
+                    x, y = int(win.get("x", x or 0)), int(win.get("y", y or 0))
+            except Exception:
+                pass
+        kwargs = dict(width=w, height=h, min_size=(min_w, min_h))
+        if full and x is not None and y is not None:
+            kwargs.update(x=x, y=y)
+        try:
+            _WINDOW = webview.create_window("PDF Maker", url, **kwargs)
+        except TypeError:
+            kwargs.pop("x", None); kwargs.pop("y", None)
+            _WINDOW = webview.create_window("PDF Maker", url, **kwargs)
+        if full:
+            def _on_closing():
+                if _CLOSE_CONFIRMED.is_set() or _QUIT.is_set():
+                    return True
+                try:
+                    _WINDOW.evaluate_js(
+                        "window.showCloseConfirm && showCloseConfirm()")
+                except Exception:
+                    return True
+                return False
+            for event, handler in (("closing", _on_closing),
+                                   ("closed", lambda: threading.Thread(
+                                       target=_SERVER.shutdown,
+                                       daemon=True).start())):
+                try:
+                    getattr(_WINDOW.events, event).__iadd__(handler)
+                except Exception:
+                    _log_startup(f"window event {event!r} unavailable; "
+                                 "continuing without it")
+
+    try:
+        build(full=True)
+    except Exception as e:
+        _log_startup(f"native window setup failed ({e!r}); "
+                     "retrying with safe defaults")
+        build(full=False)  # raises if the window truly cannot be created
+
+    icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "icon.ico")
+    start_kwargs = {}
+    if sys.platform.startswith("win"):
+        start_kwargs["gui"] = "edgechromium"  # WebView2, explicitly
+    if os.path.isfile(icon_path) and not _is_frozen():
+        start_kwargs["icon"] = icon_path
+    try:
+        webview.start(**start_kwargs)  # blocks until closed
+    except TypeError as e:
+        # Only an unsupported-kwarg TypeError is retryable; a TypeError
+        # from inside the GUI loop must not restart the loop.
+        if "unexpected keyword" not in str(e) and "got an unexpected" not in str(e):
+            raise
+        _log_startup(f"webview.start rejected {sorted(start_kwargs)} ({e}); "
+                     "retrying plain")
+        webview.start()
+
+
+
 def main(argv=None):
     global _SERVER, _WINDOW
     ap = argparse.ArgumentParser(description="Standalone PDF Maker")
@@ -7624,62 +7784,39 @@ def main(argv=None):
 
     if not args.browser:
         # Native desktop window (WebView2 on Windows) -- the normal way.
+        # NEVER silently open a browser: log the reason, tell the user,
+        # and only use the browser if they explicitly say Yes.
+        _log_startup(f"PDF Maker v{VERSION} starting; native window, {url}")
+        if _webview2_installed() is False:
+            _log_startup("Microsoft Edge WebView2 Runtime not found")
+            if _ask_user(
+                    "PDF Maker — WebView2 needed",
+                    "PDF Maker needs the Microsoft Edge WebView2 Runtime "
+                    "to open in its own window, and it was not found on "
+                    "this PC.\n\nOpen the free Microsoft download page "
+                    "now? Install it, then start PDF Maker again.\n\n"
+                    f"Log: {_startup_log_path()}"):
+                webbrowser.open(WEBVIEW2_DOWNLOAD_URL)
+            _SERVER.shutdown()
+            return 1
         try:
-            import webview
-            try:
-                screens = list(getattr(webview, "screens", []) or [])
-            except Exception:
-                screens = []
-            w, h, x, y, min_w, min_h = _window_geometry(screens)
-            try:
-                _win = (load_config().get("ui_state") or {}).get("win") or {}
-                if _win.get("w", 0) >= 640 and _win.get("h", 0) >= 480:
-                    w, h = int(_win["w"]), int(_win["h"])
-                    x, y = int(_win.get("x", x or 0)), int(_win.get("y", y or 0))
-            except Exception:
-                pass
-            try:
-                _WINDOW = webview.create_window(
-                    "PDF Maker", url, width=w, height=h, x=x, y=y,
-                    min_size=(min_w, min_h))
-            except TypeError:  # older pywebview without x/y
-                _WINDOW = webview.create_window(
-                    "PDF Maker", url, width=w, height=h,
-                    min_size=(min_w, min_h))
-            # Closing the window shuts the server/app down with it.
-            def _on_closing():
-                # Pop "Are you trying to close this app?" in the UI and
-                # cancel the native close until the user confirms.
-                if _CLOSE_CONFIRMED.is_set() or _QUIT.is_set():
-                    return True
-                try:
-                    _WINDOW.evaluate_js("window.showCloseConfirm && showCloseConfirm()")
-                except Exception:
-                    return True
-                return False
-            try:
-                _WINDOW.events.closing += _on_closing
-            except Exception:
-                pass
-            _WINDOW.events.closed += lambda: threading.Thread(
-                target=_SERVER.shutdown, daemon=True).start()
-            # Window/taskbar icon: the EXE carries icon.ico embedded by
-            # PyInstaller; in dev, pass the icon file beside this script.
-            icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.ico")
-            try:
-                if os.path.isfile(icon_path):
-                    webview.start(icon=icon_path)  # blocks until closed
-                else:
-                    webview.start()
-            except TypeError:  # pywebview build without icon support
-                webview.start()
+            _run_native_window(url)
             _WINDOW = None
             _shutdown()
             return 0
         except Exception as e:
-            # Never just die: fall back to the browser and keep running.
-            print(f"Native window unavailable ({e}); opening in browser instead.", flush=True)
+            import traceback
+            _log_startup("native window failed:\n" + traceback.format_exc())
             _WINDOW = None
+            if not _ask_user(
+                    "PDF Maker — window could not open",
+                    "PDF Maker could not open its app window.\n\n"
+                    f"Reason: {e}\n"
+                    f"Log saved to: {_startup_log_path()}\n\n"
+                    "Open PDF Maker in your web browser instead?"):
+                _SERVER.shutdown()
+                return 1
+            _log_startup("user chose browser fallback")
 
     print("Opening in your browser. Use the Quit button in the app to stop.", flush=True)
     threading.Timer(0.5, webbrowser.open, args=(url,)).start()

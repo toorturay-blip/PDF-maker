@@ -21,12 +21,12 @@ VSVersionInfo(
         [
           StringStruct("CompanyName", "toorturay-blip"),
           StringStruct("FileDescription", "PDF Maker - reorder news pages and build the PDF"),
-          StringStruct("FileVersion", "2.0.0"),
+          StringStruct("FileVersion", "2.0.1"),
           StringStruct("InternalName", "PDFMaker"),
           StringStruct("LegalCopyright", "Copyright (c) toorturay-blip"),
           StringStruct("OriginalFilename", "PDFMaker.exe"),
           StringStruct("ProductName", "PDF Maker"),
-          StringStruct("ProductVersion", "2.0.0"),
+          StringStruct("ProductVersion", "2.0.1"),
         ],
       )
     ]),
