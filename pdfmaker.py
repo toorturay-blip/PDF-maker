@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.0.2"
+VERSION = "2.1.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,11 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.1.0", "date": "2026-12-31", "items": [
+        "✨ Premium redesign — icon rail + panel sidebar, search on top, light & dark navy themes",
+        "🧹 No more 'Failed to remove temporary directory' warning on close/update; old EXEs auto-cleaned",
+        "⚙ Settings grouped with unsaved-changes indicator",
+    ]},
     {"version": "2.0.2", "date": "2026-12-31", "items": [
         "🐛 Fixed the app hanging (\"Not Responding\") when closing — "
         "the close-confirm popup no longer freezes the window",
@@ -1566,11 +1571,52 @@ def cleanup_old_exe(target_exe=None, attempts=1, delay=1.0):
                     pass  # old instance still exiting; retry
             if all(not os.path.exists(p) for p in leftovers):
                 break
+            if _ == max(1, attempts) - 1:
+                for path in leftovers:
+                    if os.path.exists(path) and _delete_on_reboot(path):
+                        _update_log(f"old exe locked; delete on reboot: {path}")
             if delay:
                 time.sleep(delay)
     except Exception as e:
         _update_log(f"cleanup_old_exe failed: {e}")
     return removed
+
+
+def _delete_on_reboot(path):
+    """Windows: schedule a locked file for deletion at next reboot so
+    PDFMaker_old*.exe never lingers forever in Downloads."""
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+        MOVEFILE_DELAY_UNTIL_REBOOT = 0x4
+        return bool(ctypes.windll.kernel32.MoveFileExW(
+            str(path), None, MOVEFILE_DELAY_UNTIL_REBOOT))
+    except Exception:
+        return False
+
+
+def cleanup_stale_mei(max_age_days=1):
+    """Remove orphaned PyInstaller _MEI* temp dirs from crashed/forced
+    exits. Only dirs older than a day, never our own _MEIPASS."""
+    try:
+        import shutil
+        own = os.path.abspath(getattr(sys, "_MEIPASS", "") or "")
+        tmp = tempfile.gettempdir()
+        cutoff = time.time() - max_age_days * 86400
+        for name in os.listdir(tmp):
+            if not name.startswith("_MEI"):
+                continue
+            path = os.path.join(tmp, name)
+            if os.path.abspath(path) == own or not os.path.isdir(path):
+                continue
+            try:
+                if os.path.getmtime(path) < cutoff:
+                    shutil.rmtree(path, ignore_errors=True)
+            except OSError:
+                pass
+    except Exception:
+        pass
 
 
 def _rename_swap_update(target_exe, new_exe, args=(), popen=None,
@@ -3647,10 +3693,80 @@ body.dark .switch .track{background:#3a3b44}
 @media (max-width:1100px){.view-scroll{padding:var(--sp-5) var(--sp-4) 40px}.large-title h2{font-size:24px}}
 @media (max-width:720px){#roBar{padding:8px 10px}#v18Bar{padding:7px 10px}#statsBar{margin-left:0;white-space:normal}.card{padding:var(--sp-4);border-radius:var(--r-lg)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== v2.1 premium: icon rail + panel, flame/blue, navy dark ===== */
+:root{--pri:#2563eb;--pri-h:#1d4ed8;--flame:#f97316;--bg:#f7f7f8;--side:#fff;--card:#fff;
+ --text:#17171c;--sub:#6b7280;--border:#e7e7ea;--chip:#eef2ff;--radius:14px;
+ --shadow:0 1px 2px rgba(16,24,40,.05),0 8px 24px rgba(16,24,40,.06);
+ --ease:cubic-bezier(.2,.8,.25,1);--t:150ms}
+body.dark{--bg:#0f1420;--side:#121826;--card:#171e2e;--text:#eef1f6;--sub:#98a2b3;
+ --border:#232c40;--chip:#1e2a44;--glass:#141b2a;--shadow:0 8px 28px rgba(0,0,0,.35)}
+#shell{grid-template-columns:308px minmax(0,1fr)}
+#sidebar{padding:0;gap:0;background:var(--side)}
+#rail{position:absolute;left:0;top:0;bottom:0;width:56px;display:flex;flex-direction:column;
+ align-items:center;padding:14px 0;gap:6px;border-right:1px solid var(--border);background:var(--side);z-index:5}
+#sidebar{position:relative;padding-left:56px}
+.rail-btn{width:38px;height:38px;border:0;border-radius:10px;background:transparent;color:var(--sub);
+ display:grid;place-items:center;cursor:pointer;transition:background var(--t) var(--ease),color var(--t)}
+.rail-btn:hover{background:var(--chip);color:var(--text)}
+.rail-btn.on{background:#f0f0f2;color:var(--text)}
+body.dark .rail-btn.on{background:#232c40;color:#fff}
+.rail-btn svg{width:20px;height:20px}
+.rail-logo{width:34px;height:34px;border-radius:9px;border:1.5px solid var(--pri);display:grid;place-items:center;margin-bottom:14px;overflow:hidden}
+.rail-logo img{width:26px;height:26px}
+.rail-sp{flex:1}
+#sidePanel{display:flex;flex-direction:column;gap:12px;padding:16px 14px 12px;min-height:0;flex:1}
+#sideSearch{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:10px;
+ padding:8px 10px;background:var(--card);color:var(--sub);cursor:text;transition:border-color var(--t),box-shadow var(--t)}
+#sideSearch:hover{border-color:#c9ced6}
+#sideSearch input{border:0;outline:0;background:transparent;flex:1;min-width:0;font-size:13.5px;color:var(--text)}
+#sideSearch kbd{margin-left:auto}
+.brand h1{font-size:17px}.tagline{font-size:11.5px}
+.seg{background:transparent;padding:0;flex-direction:column;gap:2px}
+.seg button{justify-content:flex-start;padding:9px 12px;border-radius:9px;font-size:14px;color:var(--sub)}
+.seg button:hover{background:var(--chip);color:var(--text)}
+.seg button.on{background:#f0f0f2;color:var(--text);box-shadow:none;font-weight:600}
+body.dark .seg button.on{background:#232c40;color:#fff}
+#tabPill{display:none!important}
+.side-label{font-size:11px;letter-spacing:.09em;margin-top:8px}
+.pdf-item{border:0;background:transparent;border-radius:9px;padding:8px 10px}
+.pdf-item:hover{background:var(--chip)}
+.pdf-item.on{background:#f0f0f2;box-shadow:none;color:var(--text)}
+body.dark .pdf-item.on{background:#232c40}
+#roBar{background:var(--card);padding:10px 14px;gap:8px}
+#roBar .grp{background:var(--bg);border:1px solid var(--border);border-radius:11px;padding:4px 6px}
+body.dark #roBar .grp{background:#121826}
+#roBar .sep{display:none}
+.btn{border-radius:9px;transition:background var(--t) var(--ease),transform var(--t) var(--ease),box-shadow var(--t)}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:linear-gradient(180deg,#2f6bf0,#2563eb);box-shadow:0 4px 14px rgba(37,99,235,.28)}
+#quickPdf{background:linear-gradient(180deg,#fb8c3c,#f97316)!important;box-shadow:0 6px 18px rgba(249,115,22,.32)}
+.card{border-radius:14px}
+.set-grid{gap:14px}
+#setDirty{display:none;align-items:center;gap:7px;color:var(--flame);font-weight:650;font-size:13px}
+#setDirty.show{display:inline-flex}
+#setDirty::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--flame)}
+.empty-state{text-align:center;padding:56px 24px;color:var(--sub)}
+.empty-state .es-ic{font-size:40px;margin-bottom:10px}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+@media (max-width:1100px){#shell{grid-template-columns:262px minmax(0,1fr)}}
+@media (max-width:820px){#shell{grid-template-columns:56px minmax(0,1fr)}#sidePanel{display:none}#sidebar{padding-left:0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.0.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div id="rail">
+    <div class="rail-logo"><img class="app-icon" alt=""></div>
+    <button class="rail-btn on" data-rail="order" title="Reorder" aria-label="Reorder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+    <button class="rail-btn" data-rail="quick" title="Quick PDF — All Ready" aria-label="Quick PDF"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg></button>
+    <button class="rail-btn" data-rail="calendar" title="Calendar" aria-label="Calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
+    <button class="rail-btn" data-rail="split" title="Split view" aria-label="Split view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button>
+    <div class="rail-sp"></div>
+    <button class="rail-btn" data-rail="set" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></button>
+  </div>
+  <div id="sidePanel">
+  <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.1.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -3683,6 +3799,7 @@ body.dark .switch .track{background:#3a3b44}
     </div>
     <div id="densityRow"><span>Density</span><input type="range" id="density" min="60" max="140" value="100"></div>
     <button class="btn" id="quitBtn" title="Close PDF Maker">Quit</button>
+  </div>
   </div>
  </aside>
 
@@ -5797,14 +5914,15 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v2.0.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.0.0")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v2.1.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.1.0")}</p>
       <button class="btn small" id="cUpd">🔄 Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
    </div>
-   <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span class="grow"></span>
+   <div class="set-foot"><button class="btn" id="cReset">Reset to defaults</button><span id="setDirty">Unsaved changes</span><span class="grow"></span>
      <button class="btn pri" id="cSave">Save settings</button></div>`;
+  $("#setBody").addEventListener("input", () => { const d=$("#setDirty"); if(d) d.classList.add("show"); });
   $("#cBrowse").onclick = async (ev) => {
     const chosen = await browseFolder($("#cBase").value, ev.currentTarget);
     if (chosen) $("#cBase").value = chosen;
@@ -5833,6 +5951,7 @@ async function loadSettings(force) {
       base_root: $("#cBase").value.trim() };
     const x = await api("pdf_config_save", { cfg });
     toast(x.ok ? "Saved ✓" : "Could not save", x.ok ? "ok" : "error", 2000);
+    if (x.ok) { const d=$("#setDirty"); if(d) d.classList.remove("show"); }
     if (x.ok) { S.planPath = ""; loadDays(); loadPlan(); }
   };
 }
@@ -7120,7 +7239,16 @@ setTimeout(async () => {
      not-found state for today's path instead of silently opening
      an older day. Recent-day chips/Browse still switch days. */
   setPath(S.today, false);
-  loadPlan(); loadSettings(false); poll();
+  document.querySelectorAll(".rail-btn").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".rail-btn").forEach(x=>x.classList.toggle("on",x===b));
+  const k=b.dataset.rail;
+  if(k==="order"||k==="set") go(k);
+  else if(k==="quick") $("#quickPdf").click();
+  else if(k==="calendar"){ const c=document.querySelector("#calBtn,[data-cal]"); if(c)c.click(); else toast("Calendar: use Settings → Calendar","ok",2000); }
+  else if(k==="split"){ const c=document.querySelector("#splitBtn"); if(c)c.click(); }
+});
+const _ss=$("#sideSearch"); if(_ss) _ss.onclick=openCmd;
+loadPlan(); loadSettings(false); poll();
   checkUpdates(false);  // auto-update check on startup (background)
   go(ui.last_tab === "set" ? "set" : "order");
 })();
@@ -7554,21 +7682,27 @@ _CLOSE_CONFIRMED = threading.Event()
 _SHUTDOWN_STARTED = threading.Event()
 _CLOSE_PROMPT_LOCK = threading.Lock()
 _CLOSE_PROMPT_AT = 0.0  # monotonic time of last close-confirm request
+_GUI_DONE = threading.Event()  # set when webview.start()/browser wait returns
 
 
-def _shutdown():
-    """Close the native window (if any) and stop the server. Never blocks
-    the caller: destroy()/shutdown() run on daemon threads, and a hard
-    exit after a short grace period guarantees no hung/orphan process
-    even if the GUI thread is wedged."""
+def _shutdown(grace=12.0):
+    """Graceful close: destroy window + stop server, let main() return
+    normally so the PyInstaller bootloader can delete its _MEI temp dir.
+    os._exit() skips that cleanup and caused the 'Failed to remove
+    temporary directory' warning, so it is now ONLY a last resort if
+    the GUI thread is truly wedged after `grace` seconds."""
     if _SHUTDOWN_STARTED.is_set():
         return
     _SHUTDOWN_STARTED.set()
     _CLOSE_CONFIRMED.set()
     _QUIT.set()
 
-    def _force():
-        time.sleep(2.5)
+    def _watchdog():
+        # Normal path: GUI loop ends -> main returns -> clean exit.
+        if _GUI_DONE.wait(grace):
+            return
+        _log_startup("shutdown watchdog: GUI still wedged after "
+                     f"{grace:.0f}s; forcing exit")
         os._exit(0)
 
     def _destroy():
@@ -7582,10 +7716,11 @@ def _shutdown():
         try:
             if _SERVER is not None:
                 _SERVER.shutdown()
+                _SERVER.server_close()
         except Exception:
             pass
 
-    threading.Thread(target=_force, daemon=True, name="PDFMakerForceExit").start()
+    threading.Thread(target=_watchdog, daemon=True, name="PDFMakerWatchdog").start()
     threading.Thread(target=_destroy, daemon=True, name="PDFMakerDestroy").start()
     threading.Thread(target=_stop_server, daemon=True, name="PDFMakerStopServer").start()
 
@@ -7657,7 +7792,7 @@ def _window_geometry(screens=None):
 
 # ---------------------------------------------------------------------------
 # Native-window startup diagnostics. The EXE is windowed (no console), so a
-# print() explaining a browser fallback is invisible -- that is how v2.0.0
+# print() explaining a browser fallback is invisible -- that is how v2.1.0
 # could open in Chrome at 127.0.0.1 with no visible reason. Now: log to a
 # file, retry once with safe defaults, and never open a browser silently.
 WEBVIEW2_DOWNLOAD_URL = "https://developer.microsoft.com/en-us/microsoft-edge/webview2/"
@@ -7822,8 +7957,10 @@ def main(argv=None):
         # leftover PDFMaker_old.exe; the old instance may still be
         # exiting, so retry in the background for ~30s.
         threading.Thread(target=cleanup_old_exe,
-                         kwargs={"attempts": 30, "delay": 1.0},
+                         kwargs={"attempts": 120, "delay": 1.0},
                          daemon=True, name="PDFMakerCleanup").start()
+        threading.Thread(target=cleanup_stale_mei, daemon=True,
+                         name="PDFMakerMeiCleanup").start()
     # Localhost only: the UI/API are never exposed to the network.
     _SERVER = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     _SERVER.daemon_threads = True
@@ -7863,6 +8000,7 @@ def main(argv=None):
         try:
             _run_native_window(url)
             _WINDOW = None
+            _GUI_DONE.set()
             _shutdown()
             return 0
         except Exception as e:
@@ -7886,7 +8024,9 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        _GUI_DONE.set()
         _SERVER.shutdown()
+        _SERVER.server_close()
     return 0
 
 
