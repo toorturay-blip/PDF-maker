@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.9.0"
+VERSION = "2.0.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,12 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.0.0", "date": "2026-12-31", "items": [
+        "✨ Premium redesign — design tokens, typography + spacing system",
+        "🧭 Cleaner sidebar, toolbar, cards, buttons and dark theme",
+        "📊 Dashboard stats strip with real clip/PDF counts",
+        "🐛 Breadcrumb no longer shows a misleading 0 pages",
+    ]},
     {"version": "1.9.0", "date": "2026-12-31", "items": [
         "◫ Split view — two PDFs side by side with synced scrolling",
         "📤 Share menu — Email / Google Drive / WhatsApp in one place "
@@ -3521,10 +3527,122 @@ body.rail #uiRow,body.rail #densityRow{display:none}
 #lbStrip img.on{opacity:1;outline:3px solid var(--pri)}
 #lbBody{flex-direction:column} #lbMainRow{display:flex;flex:1;min-height:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== v2.0 premium design system (Linear/Notion/Stripe quality) =====
+   Tokens first; every component below consumes them. Transform/opacity
+   only, no blur/glass, performance mode + reduced-motion still win. */
+:root{
+ --bg:#f6f7f9;--surface:#fff;--surface-2:#fbfbfc;--surface-3:#f1f2f5;
+ --card:var(--surface);--text:#17181c;--sub:#64676f;--faint:#8a8f98;
+ --border:#e4e6eb;--border-strong:#d3d7de;
+ --pri:#0066e6;--pri-h:#0058c7;--pri-soft:#eaf2fe;
+ --ok:#178a4c;--warn:#b25e09;--bad:#d92d20;--chip:var(--pri-soft);
+ --side:#fbfbfc;--glass:#fff;
+ --r-sm:8px;--r-md:10px;--r-lg:14px;--r-xl:18px;
+ --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--sp-8:32px;
+ --fs-11:11px;--fs-12:12px;--fs-13:13px;--fs-14:14px;--fs-15:15px;--fs-17:17px;--fs-20:20px;--fs-28:28px;
+ --shadow-sm:0 1px 2px rgba(16,24,40,.05);
+ --shadow:0 1px 2px rgba(16,24,40,.05),0 4px 16px -4px rgba(16,24,40,.08);
+ --page-shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px -8px rgba(16,24,40,.14);
+ --focus:0 0 0 3px color-mix(in srgb,var(--pri) 28%,transparent);
+ --ease:cubic-bezier(.2,.8,.25,1);--dur:.16s;
+}
+body{font-size:var(--fs-14);line-height:1.45;letter-spacing:-.006em;color:var(--text);background:var(--bg)}
+::selection{background:color-mix(in srgb,var(--pri) 24%,transparent)}
+:focus-visible{outline:none;box-shadow:var(--focus)!important;border-color:var(--pri)!important}
+/* sidebar / nav */
+#sidebar{background:var(--side);border-right:1px solid var(--border);padding:var(--sp-5) var(--sp-3) var(--sp-3);gap:var(--sp-4)}
+.brand{gap:var(--sp-3);padding:0 var(--sp-2)}
+.brand .app-icon{width:36px;height:36px;border-radius:9px;box-shadow:var(--shadow-sm)}
+#sidebar h1{font-size:var(--fs-17);font-weight:650;letter-spacing:-.02em;line-height:1.15}
+#sidebar .tagline{font-size:var(--fs-12);color:var(--faint);margin-top:1px}
+.seg{background:var(--surface-3);border:1px solid var(--border);border-radius:var(--r-md);padding:3px}
+.seg button{border-radius:7px;font-size:var(--fs-13);font-weight:550;color:var(--sub);padding:6px 4px;transition:color var(--dur) var(--ease),background var(--dur) var(--ease)}
+.seg button:hover{color:var(--text)}
+.seg button.on{color:var(--text);font-weight:600}
+#tabPill{background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-sm);border-radius:7px}
+.side-label{font-size:var(--fs-11);font-weight:650;letter-spacing:.07em;color:var(--faint);margin:0 var(--sp-2) var(--sp-2)}
+.pdf-item{border:1px solid transparent;background:transparent;border-radius:var(--r-md);padding:8px 10px;font-size:var(--fs-13);transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.pdf-item:hover{background:var(--surface-3);transform:none}
+.pdf-item.on{background:var(--pri-soft);border-color:color-mix(in srgb,var(--pri) 35%,transparent);box-shadow:none;color:var(--text)}
+.pdf-item.on .nm{font-weight:650}
+.chip{border-radius:999px;border-color:var(--border);background:var(--surface);font-size:var(--fs-12);padding:4px 10px;transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.chip:hover{background:var(--surface-3)}
+#sideFoot{border-top:1px solid var(--border);padding-top:var(--sp-3);gap:var(--sp-2)}
+#quickPdf{background:var(--pri);border-radius:var(--r-md);font-size:var(--fs-15);font-weight:650;padding:12px;box-shadow:var(--shadow-sm);letter-spacing:-.01em}
+#quickPdf:hover{background:var(--pri-h);transform:none;box-shadow:var(--shadow)}
+/* buttons / inputs / switches */
+.btn{border-radius:var(--r-md);border-color:var(--border-strong);background:var(--surface);font-size:var(--fs-13);font-weight:550;padding:7px 13px;box-shadow:var(--shadow-sm);transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease),transform .08s var(--ease)}
+.btn:hover{background:var(--surface-3);box-shadow:var(--shadow-sm)}
+.btn:active{transform:scale(.98)}
+.btn.pri{background:var(--pri);border-color:transparent;color:#fff}
+.btn.pri:hover{background:var(--pri-h)}
+.btn.small{padding:5px 10px;font-size:var(--fs-12);border-radius:var(--r-sm)}
+.btn:disabled{opacity:.45;box-shadow:none}
+input,select,textarea{border-radius:var(--r-md)!important;border-color:var(--border-strong)!important;background:var(--surface);color:var(--text);font-size:var(--fs-13)}
+input:focus,select:focus,textarea:focus{box-shadow:var(--focus)!important;border-color:var(--pri)!important}
+.switch .track{background:#d8dbe1}
+.switch input:checked + .track{background:var(--ok)}
+/* main / toolbar / dashboard strip */
+#main{background:var(--bg)}
+#roBar{background:var(--surface);border-bottom:1px solid var(--border);padding:10px var(--sp-4);gap:var(--sp-2)}
+#crumb{font-size:var(--fs-13);color:var(--faint);gap:7px}
+#crumb b{color:var(--text);font-weight:650}
+#roCount{font-size:var(--fs-12);color:var(--sub);font-variant-numeric:tabular-nums}
+.mode-seg{background:var(--surface-3);border:1px solid var(--border);border-radius:var(--r-md);padding:2px}
+.mode-seg button{border-radius:7px;font-size:var(--fs-12);color:var(--sub);font-weight:550}
+.mode-seg button.on{background:var(--surface);color:var(--text);font-weight:650;box-shadow:var(--shadow-sm)}
+#v18Bar{background:var(--surface-2);border-bottom:1px solid var(--border);padding:8px var(--sp-4);gap:var(--sp-2)}
+#statsBar{font-size:var(--fs-12);color:var(--sub);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 12px;box-shadow:var(--shadow-sm)}
+#statsBar b{color:var(--text);font-weight:650}
+.fchip{border-radius:999px!important}
+/* cards / settings / tables */
+.view-scroll{padding:var(--sp-6) var(--sp-6) 48px}
+.large-title{margin-bottom:var(--sp-5)}
+.large-title h2{font-size:var(--fs-28);font-weight:700;letter-spacing:-.03em;line-height:1.15}
+.large-title p{font-size:var(--fs-14);color:var(--sub);margin-top:6px}
+.set-grid{gap:var(--sp-4)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-xl);padding:var(--sp-5);box-shadow:var(--shadow-sm)}
+.card h4{font-size:var(--fs-15);font-weight:650;letter-spacing:-.015em;margin-bottom:var(--sp-3)}
+.card .sub,.sub{color:var(--sub);font-size:var(--fs-13)}
+.kv{font-size:var(--fs-13);padding:9px 0;border-bottom-color:var(--border)}
+.tm-card,.cmd-card,#closeModal .cm-card{border-radius:var(--r-xl);border:1px solid var(--border);box-shadow:0 24px 64px -16px rgba(16,24,40,.28)}
+.tm-head h3{font-size:var(--fs-15);font-weight:650;letter-spacing:-.015em}
+.tm-body{font-size:var(--fs-13);line-height:1.55}
+.tag{border-radius:999px;font-size:var(--fs-11);font-weight:600;padding:2px 9px}
+/* page cards */
+.pg{border-radius:var(--r-lg);border:1px solid var(--border);box-shadow:var(--page-shadow)}
+.pg-head{background:var(--surface-2);border-bottom:1px solid var(--border);border-radius:var(--r-lg) var(--r-lg) 0 0;padding:7px 10px}
+.pg-num{border-radius:999px;font-size:var(--fs-12);font-weight:650;min-width:50px}
+.pg-name{font-size:var(--fs-13);font-weight:550}
+.pg-name .src{color:var(--faint);font-size:var(--fs-12)}
+.toast{border-radius:var(--r-md);font-size:var(--fs-13);font-weight:550;padding:10px 16px;box-shadow:0 12px 32px -8px rgba(16,24,40,.35)}
+.empty-art{padding:64px 20px}
+.empty-art h3{color:var(--text);font-size:var(--fs-17);letter-spacing:-.02em}
+/* dark theme: balanced surfaces, not inverted light */
+body.dark{--bg:#101114;--surface:#1a1b1f;--surface-2:#1e1f24;--surface-3:#26272e;
+ --card:var(--surface);--text:#f2f3f5;--sub:#a7abb4;--faint:#7c8089;
+ --border:#2a2b31;--border-strong:#383a42;--pri-soft:rgba(0,102,230,.18);
+ --side:#141519;--glass:#1a1b1f;
+ --shadow-sm:0 1px 2px rgba(0,0,0,.3);
+ --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px -4px rgba(0,0,0,.4);
+ --page-shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px -8px rgba(0,0,0,.5)}
+body.dark .btn,body.dark .chip,body.dark input,body.dark select,body.dark textarea{background:var(--surface-3);color:var(--text)}
+body.dark .btn:hover,body.dark .chip:hover,body.dark .pdf-item:hover{background:#2e2f37}
+body.dark .btn.pri{background:var(--pri);color:#fff}
+body.dark .pg,body.dark .pg-imgwrap{background:var(--surface)}
+body.dark .pg-head{background:var(--surface-2)}
+body.dark .seg button.on,body.dark .mode-seg button.on{background:var(--surface-3);color:var(--text)}
+body.dark #tabPill{background:var(--surface-3)}
+body.dark .switch .track{background:#3a3b44}
+/* responsive */
+@media (max-width:1100px){.view-scroll{padding:var(--sp-5) var(--sp-4) 40px}.large-title h2{font-size:24px}}
+@media (max-width:720px){#roBar{padding:8px 10px}#v18Bar{padding:7px 10px}#statsBar{margin-left:0;white-space:normal}.card{padding:var(--sp-4);border-radius:var(--r-lg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.9.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v2.0.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -5671,8 +5789,8 @@ async function loadSettings(force) {
       <h4 style="margin-top:12px">Only in combined PDF <span class="sub">(no own PDF)</span></h4><textarea id="cGo" rows="2">${esc(c.group_only.join("\n"))}</textarea></div>
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
-      <p class="sub" style="margin-top:0">PDF Maker v1.9.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v1.9.0")}</p>
+      <p class="sub" style="margin-top:0">PDF Maker v2.0.0 updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.0.0")}</p>
       <button class="btn small" id="cUpd">🔄 Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
@@ -5737,7 +5855,9 @@ function renderStrip(){ const st=$("#lbStrip"); if(!st) return;
  const on=$("#lbStrip img.on"); if(on) on.scrollIntoView({inline:"center",block:"nearest"}); }
 function crumb(){ const el=$("#crumb"); if(!el) return;
  const day=(S.path||"").split(/[\\/]/).filter(Boolean).pop()||"";
- el.innerHTML=`<span>🏠 ${esc(day)}</span><span>›</span><span><b>${esc(S.pdf?shortName(S.pdf):"Reorder")}</b></span><span>›</span><span>${S.items.length} pages</span>`; }
+ const total=(S.plan||[]).reduce((a,p)=>a+((p.images||[]).length),0);
+ const count=S.pdf?S.items.length+" pages":(total?total+" clips · "+(S.plan||[]).length+" PDFs":"Pick a PDF");
+ el.innerHTML=`<span>🏠 ${esc(day)}</span><span>›</span><span><b>${esc(S.pdf?shortName(S.pdf):"Reorder")}</b></span><span>›</span><span>${count}</span>`; }
 setInterval(crumb,1200);
 $("#themeBtn").onclick=()=>{ const dark=!document.body.classList.contains("dark");
  document.body.classList.toggle("dark",dark); document.body.classList.toggle("light",!dark);
@@ -6288,7 +6408,7 @@ drawRail();drawEst();
    performance mode, pinch/swipe gestures, calendar view,
    favourite tools bar, settings update + About/What's-new ---- */
 (function(){
-const APP_V = "1.9.0";
+const APP_V = "2.0.0";
 const css = document.createElement("style"); css.textContent = `
 .tm-card.wide{width:min(1180px,97vw)}
 .sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
