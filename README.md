@@ -1,10 +1,19 @@
-# PDF Maker (standalone) — v1.5.0
+# PDF Maker (standalone) — v1.6.0
 
 ## ⬇ Download the Windows app
 
 **[Download PDFMaker.exe](https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe)** — no installation, just double-click to run.
 Windows SmartScreen may warn because the EXE is unsigned: **More info → Run anyway**.
 Every push to `main` rebuilds the EXE on GitHub Actions and updates the release.
+
+## Photoshop tools + Quick PDF (v1.6.0)
+- Lightbox editor: marquee/ellipse/lasso select, magic-wand erase, brush,
+  eraser, clone stamp (Alt+click source), text, highlight, redact, rectangle,
+  line; brightness/contrast/saturation/sharpness/blur/gamma/levels sliders;
+  filters; rotate/flip/resize; undo/redo. Edits bake into the PDF only.
+- Big **⚡ Quick PDF — All Ready** button (sidebar + toolbar): one click
+  builds every category PDF for the day with progress bar.
+- Light UI polish: hover/press transitions, page fade-in, progress bar.
 
 ## Duplicates, quality, one-click report, Edit PDF (v1.5.0)
 

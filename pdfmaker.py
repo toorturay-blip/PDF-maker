@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -382,11 +382,18 @@ def build_tasks(day_folder, cfg, create_out=True):
     return tasks
 
 
+_FILTERS = ("none","grayscale","sepia","invert","posterize","solarize",
+            "autocontrast","equalize","edges","emboss","detail","smooth")
+def _clamp(v, lo, hi, d=0.0):
+    try: return max(lo, min(hi, float(v)))
+    except (TypeError, ValueError): return d
+
 def normalize_edit(edit):
-    """Validate a per-page edit {crop:[x0,y0,x1,y1], pad:[t,r,b,l]}.
-    Crop is fractions of the original image; pad is white padding as a
-    fraction of the cropped width (l/r) / height (t/b). Returns a clean
-    dict, or None for no edit / invalid input. Originals never touched."""
+    """Validate per-page edit: crop/pad + Photoshop-style ops.
+    adj {brightness,contrast,saturation,sharpness -100..100, blur 0..20,
+    gamma 0.2..3, levels [lo,hi]}, tf {rotate deg, flip_h, flip_v,
+    scale %}, filter name, ann [annotations in 0..1 coords].
+    Returns clean dict or None. Originals never touched."""
     if not isinstance(edit, dict):
         return None
     try:
@@ -403,24 +410,207 @@ def normalize_edit(edit):
         return None
     if any(v < 0 or v > 0.5 for v in pad):
         return None
-    crop = [round(v, 4) for v in crop]
-    pad = [round(v, 4) for v in pad]
-    if crop == [0, 0, 1, 1] and pad == [0, 0, 0, 0]:
+    out = {"crop": [round(v, 4) for v in crop],
+           "pad": [round(v, 4) for v in pad]}
+    a = edit.get("adj") or {}
+    if isinstance(a, dict):
+        adj = {}
+        for k in ("brightness","contrast","saturation","sharpness"):
+            v = _clamp(a.get(k), -100, 100)
+            if v: adj[k] = round(v, 1)
+        if _clamp(a.get("blur"), 0, 20): adj["blur"] = round(_clamp(a.get("blur"),0,20),1)
+        g = _clamp(a.get("gamma"), 0.2, 3, 1.0)
+        if abs(g - 1.0) > 0.01: adj["gamma"] = round(g, 2)
+        lv = a.get("levels")
+        if isinstance(lv, (list, tuple)) and len(lv) == 2:
+            lo, hi = _clamp(lv[0],0,254), _clamp(lv[1],1,255,255)
+            if hi > lo and (lo > 0 or hi < 255): adj["levels"] = [lo, hi]
+        if adj: out["adj"] = adj
+    t = edit.get("tf") or {}
+    if isinstance(t, dict):
+        tf = {}
+        r = _clamp(t.get("rotate"), -180, 180)
+        if r: tf["rotate"] = round(r, 1)
+        if t.get("flip_h"): tf["flip_h"] = 1
+        if t.get("flip_v"): tf["flip_v"] = 1
+        sc = _clamp(t.get("scale"), 10, 400, 100)
+        if abs(sc - 100) > 0.5: tf["scale"] = round(sc, 1)
+        if tf: out["tf"] = tf
+    f = edit.get("filter")
+    if f in _FILTERS and f != "none": out["filter"] = f
+    ann = edit.get("ann")
+    if isinstance(ann, list) and ann:
+        clean = []
+        for it in ann[:400]:
+            if not isinstance(it, dict): continue
+            k = it.get("k")
+            if k not in ("draw","erase","highlight","redact","rect","ellipse",
+                         "line","text","clone","sel_erase","sel_highlight",
+                         "sel_redact","wand_erase"):
+                continue
+            c = {"k": k}
+            pts = it.get("pts")
+            if isinstance(pts, list):
+                c["pts"] = [[round(_clamp(q[0],-0.2,1.2),4),
+                             round(_clamp(q[1],-0.2,1.2),4)]
+                            for q in pts[:2000]
+                            if isinstance(q,(list,tuple)) and len(q)==2]
+            for key in ("x","y","x2","y2","sx","sy"):
+                if key in it: c[key] = round(_clamp(it[key],-0.2,1.2),4)
+            if it.get("shape") in ("rect","ellipse","lasso"): c["shape"]=it["shape"]
+            col = str(it.get("color") or "#e03131")
+            c["color"] = col if re.fullmatch(r"#[0-9a-fA-F]{6}", col) else "#e03131"
+            c["size"] = round(_clamp(it.get("size"), 1, 80, 6), 1)
+            if k == "text":
+                c["text"] = str(it.get("text") or "")[:200]
+                if not c["text"]: continue
+            clean.append(c)
+        if clean: out["ann"] = clean
+    if (out["crop"] == [0,0,1,1] and out["pad"] == [0,0,0,0]
+            and len(out) == 2):
         return None
-    return {"crop": crop, "pad": pad}
+    return out
+
+
+def _apply_filter(im, name):
+    from PIL import Image, ImageFilter, ImageOps
+    if name == "grayscale": return ImageOps.grayscale(im).convert("RGB")
+    if name == "sepia":
+        g = ImageOps.grayscale(im)
+        return Image.merge("RGB", (g.point(lambda v: min(255,int(v*1.07))),
+            g.point(lambda v: min(255,int(v*0.88))),
+            g.point(lambda v: min(255,int(v*0.68)))))
+    if name == "invert": return ImageOps.invert(im)
+    if name == "posterize": return ImageOps.posterize(im, 3)
+    if name == "solarize": return ImageOps.solarize(im, 128)
+    if name == "autocontrast": return ImageOps.autocontrast(im)
+    if name == "equalize": return ImageOps.equalize(im)
+    if name == "edges": return im.filter(ImageFilter.FIND_EDGES)
+    if name == "emboss": return im.filter(ImageFilter.EMBOSS)
+    if name == "detail": return im.filter(ImageFilter.DETAIL)
+    if name == "smooth": return im.filter(ImageFilter.SMOOTH_MORE)
+    return im
+
+
+def _apply_ann(im, ann):
+    from PIL import Image, ImageDraw, ImageFont
+    W, H = im.size
+    def P(x, y): return (x * W, y * H)
+    def font(px):
+        for fp in ("C:/Windows/Fonts/arialbd.ttf","C:/Windows/Fonts/arial.ttf",
+                   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+            try: return ImageFont.truetype(fp, max(8, int(px)))
+            except Exception: pass
+        return ImageFont.load_default()
+    for it in ann:
+        k, col = it["k"], it.get("color", "#e03131")
+        size = max(1.0, it.get("size", 6) / 1000.0 * W)
+        pts = [P(q[0], q[1]) for q in it.get("pts") or []]
+        if k in ("draw","erase","clone") and pts:
+            if k == "clone":
+                src = im.copy(); dx = (it.get("sx",0)-pts[0][0]/W)*W
+                dy = (it.get("sy",0)-pts[0][1]/H)*H; r = size/2
+                for (x,y) in pts:
+                    box = (int(x+dx-r),int(y+dy-r),int(x+dx+r),int(y+dy+r))
+                    patch = src.crop(box)
+                    mask = Image.new("L", patch.size, 0)
+                    ImageDraw.Draw(mask).ellipse([0,0,patch.size[0],patch.size[1]], fill=255)
+                    im.paste(patch, (int(x-r),int(y-r)), mask)
+            else:
+                d = ImageDraw.Draw(im)
+                c = "#ffffff" if k == "erase" else col
+                if len(pts) == 1: pts = pts * 2
+                d.line(pts, fill=c, width=int(size), joint="curve")
+                r = size/2
+                for (x,y) in (pts[0], pts[-1]):
+                    d.ellipse([x-r,y-r,x+r,y+r], fill=c)
+        elif k in ("highlight","redact","rect","ellipse","line",
+                   "sel_erase","sel_highlight","sel_redact"):
+            shape = it.get("shape") or ("ellipse" if k=="ellipse" else "rect")
+            fill = {"highlight":"#ffe600","sel_highlight":"#ffe600",
+                    "redact":"#000000","sel_redact":"#000000",
+                    "sel_erase":"#ffffff"}.get(k)
+            if k in ("highlight","sel_highlight"):
+                ov = Image.new("RGB", im.size, (255,230,0))
+                mask = Image.new("L", im.size, 0); md = ImageDraw.Draw(mask)
+                if shape == "lasso" and len(pts) > 2: md.polygon(pts, fill=110)
+                elif shape == "ellipse":
+                    md.ellipse([P(it.get("x",0),it.get("y",0)),
+                                P(it.get("x2",0),it.get("y2",0))], fill=110)
+                else:
+                    md.rectangle([P(it.get("x",0),it.get("y",0)),
+                                  P(it.get("x2",0),it.get("y2",0))], fill=110)
+                im.paste(ov, (0,0), mask); continue
+            d = ImageDraw.Draw(im)
+            box = [P(it.get("x",0),it.get("y",0)), P(it.get("x2",0),it.get("y2",0))]
+            if shape == "lasso" and len(pts) > 2:
+                d.polygon(pts, fill=fill, outline=None if fill else col)
+            elif shape == "ellipse" or k == "ellipse":
+                d.ellipse(box, fill=fill, outline=None if fill else col,
+                          width=int(size))
+            elif k == "line":
+                d.line(box, fill=col, width=int(size))
+            else:
+                d.rectangle(box, fill=fill, outline=None if fill else col,
+                            width=int(size))
+        elif k == "text":
+            d = ImageDraw.Draw(im)
+            d.text(P(it.get("x",0), it.get("y",0)), it.get("text",""),
+                   fill=col, font=font(size * 4))
+        elif k == "wand_erase":
+            try:
+                from PIL import ImageDraw as _ID
+                _ID.floodfill(im, (int(it.get("x",0)*W), int(it.get("y",0)*H)),
+                              (255,255,255), thresh=int(it.get("size",30)))
+            except Exception:
+                pass
+    return im
 
 
 def apply_edit(im, edit):
-    """Crop then white-pad a PIL image (RGB) per normalize_edit output."""
-    from PIL import Image
+    """Crop -> transform -> adjust/filter -> annotations -> white pad."""
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
     if not edit:
         return im
+    edit = normalize_edit(edit) or edit
     w, h = im.size
     x0, y0, x1, y1 = edit["crop"]
     box = (int(round(x0 * w)), int(round(y0 * h)),
            max(int(round(x0 * w)) + 1, int(round(x1 * w))),
            max(int(round(y0 * h)) + 1, int(round(y1 * h))))
     im = im.crop(box)
+    tf = edit.get("tf") or {}
+    if tf.get("flip_h"): im = ImageOps.mirror(im)
+    if tf.get("flip_v"): im = ImageOps.flip(im)
+    if tf.get("rotate"):
+        im = im.rotate(-tf["rotate"], expand=True, fillcolor=(255,255,255),
+                       resample=Image.Resampling.BICUBIC)
+    if tf.get("scale"):
+        f = tf["scale"] / 100.0
+        im = im.resize((max(1,int(im.size[0]*f)), max(1,int(im.size[1]*f))),
+                       Image.Resampling.LANCZOS)
+    a = edit.get("adj") or {}
+    if a.get("levels"):
+        lo, hi = a["levels"]; span = max(1.0, hi - lo)
+        lut = [max(0, min(255, int((i - lo) * 255 / span))) for i in range(256)]
+        im = im.point(lut * 3)
+    if a.get("gamma"):
+        g = a["gamma"]
+        lut = [max(0, min(255, int(255 * (i / 255.0) ** (1.0 / g))))
+               for i in range(256)]
+        im = im.point(lut * 3)
+    for key, cls in (("brightness",ImageEnhance.Brightness),
+                     ("contrast",ImageEnhance.Contrast),
+                     ("saturation",ImageEnhance.Color),
+                     ("sharpness",ImageEnhance.Sharpness)):
+        if a.get(key):
+            im = cls(im).enhance(max(0.0, 1 + a[key] / 100.0))
+    if a.get("blur"):
+        im = im.filter(ImageFilter.GaussianBlur(a["blur"] / 4.0))
+    if edit.get("filter"):
+        im = _apply_filter(im, edit["filter"])
+    if edit.get("ann"):
+        im = _apply_ann(im, edit["ann"])
     t, r, b, l = edit["pad"]
     if t or r or b or l:
         cw, ch = im.size
@@ -2929,10 +3119,38 @@ body.rail #sidePrimary::after{content:"💾";font-size:16px}
 body.rail #quitBtn::after{content:"⏻";font-size:16px}
 body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86vw);z-index:65;box-shadow:0 18px 50px rgba(0,0,0,.28)}
 @media (min-width:2000px){#shell{grid-template-columns:340px minmax(0,1fr)}}
+
+/* v1.6 quick UI polish: transform/opacity only, no blur, GPU-cheap */
+.btn{transition:background .12s,transform .08s,box-shadow .15s}
+.btn:hover{box-shadow:0 2px 8px rgba(0,0,0,.10)}
+.btn:active{transform:scale(.97)}
+.pdf-item{transition:background .12s,transform .1s}
+.pdf-item:hover{transform:translateX(2px)}
+.pg{animation:pgin .22s ease both}
+@keyframes pgin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#quickPdf{background:linear-gradient(135deg,#0071e3,#00a2ff);color:#fff;border:0;
+ font-size:16px;font-weight:700;padding:14px;border-radius:14px;cursor:pointer;width:100%;
+ box-shadow:0 6px 18px rgba(0,113,227,.35);transition:transform .1s,box-shadow .15s}
+#quickPdf:hover{transform:translateY(-1px);box-shadow:0 9px 24px rgba(0,113,227,.45)}
+#quickPdf:active{transform:scale(.98)}
+#quickPdf:disabled{opacity:.55;transform:none}
+#quickBar{height:6px;border-radius:99px;background:rgba(118,118,128,.25);overflow:hidden;display:none}
+#quickFill{height:100%;width:0;background:#0071e3;border-radius:99px;transition:width .25s ease}
+body.rail #quickPdf{font-size:0;padding:12px 4px}
+body.rail #quickPdf::after{content:"⚡";font-size:18px}
+.ps-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.ps-grid .btn{width:auto;margin:0;padding:8px 2px;font-size:16px}
+#lbPanel input[type=color]{width:44px;height:30px;border:0;background:none;padding:0;cursor:pointer}
+#lbPanel select{width:100%;padding:7px;border-radius:8px;background:#3a3a3c;color:#fff;border:1px solid rgba(255,255,255,.2)}
+#lbDraw{position:absolute;inset:0;pointer-events:none;z-index:3}
+#lbSel{position:absolute;border:1.5px dashed #00c7ff;display:none;z-index:4;pointer-events:none}
+#lbStage.drawmode{cursor:crosshair}
+.toast{transition:opacity .2s,transform .2s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="shell">
  <aside id="sidebar">
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.5.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder pages → Save PDF · v1.6.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar">☰</button></div>
   <nav class="seg" id="tabs">
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -2954,6 +3172,8 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
     </div>
   </div>
   <div id="sideFoot">
+    <button id="quickPdf" title="Quick PDF Maker: build ALL category PDFs for this day in one click">⚡ Quick PDF — All Ready</button>
+    <div id="quickBar"><div id="quickFill"></div></div>
     <button class="btn pri" id="sidePrimary" title="Save PDF">💾 Save PDF</button>
     <button class="btn" id="quitBtn" title="Close PDF Maker">Quit</button>
   </div>
@@ -3000,7 +3220,7 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
         <label>Zoom <select id="roZoom">
           <option value="50">50%</option><option value="75">75%</option>
           <option value="100" selected>Fit</option></select></label>
-        <button class="btn small" id="roReport" title="One-click report: build every PDF for this day + summary">⚡ Report</button>
+        <button class="btn pri small" id="roReport" title="Quick PDF Maker: build every category PDF for this day + summary">⚡ Quick PDF</button>
         <button class="btn small" id="roDup" title="Find duplicate images in this PDF">⧉ Duplicates</button>
         <button class="btn small" id="roQuality" title="Blur + cut-off headline check for this PDF">🔍 Quality</button>
         <button class="btn small" id="roEditPdf" title="Edit a built PDF: reorder / delete / rotate / merge pages">✎ Edit PDF</button>
@@ -3062,12 +3282,58 @@ body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86v
  </div>
  <div id="lbBody">
   <div id="lbStage"><div id="lbCanvas"><img id="lbImg" alt="">
-    <div id="lbCrop"></div></div></div>
+    <canvas id="lbDraw"></canvas><div id="lbSel"></div><div id="lbCrop"></div></div></div>
   <div id="lbPanel">
    <h4>Tool</h4>
    <button class="btn small on" id="lbToolView">👁 View / zoom</button>
    <button class="btn small" id="lbToolCrop">✂ Crop</button>
    <button class="btn small" id="lbToolPad">▭ Padding</button>
+   <h4>Photoshop tools</h4>
+   <div class="ps-grid" id="psGrid">
+    <button class="btn small" data-ps="marquee" title="Rectangle select (M)">▭</button>
+    <button class="btn small" data-ps="ellipse" title="Ellipse select">◯</button>
+    <button class="btn small" data-ps="lasso" title="Free-hand select (L)">➰</button>
+    <button class="btn small" data-ps="wand" title="Magic wand erase (W) — click colour area">🪄</button>
+    <button class="btn small" data-ps="draw" title="Brush draw (B)">🖌</button>
+    <button class="btn small" data-ps="erase" title="Eraser brush (E)">🧽</button>
+    <button class="btn small" data-ps="clone" title="Clone stamp (S) — Alt+click source, then paint">⎘</button>
+    <button class="btn small" data-ps="text" title="Text (T)">T</button>
+    <button class="btn small" data-ps="highlight" title="Highlight box (H)">🖍</button>
+    <button class="btn small" data-ps="redact" title="Redact black box (R)">■</button>
+    <button class="btn small" data-ps="rect" title="Rectangle outline">▢</button>
+    <button class="btn small" data-ps="line" title="Line">╱</button>
+   </div>
+   <label>Colour <input type="color" id="psColor" value="#e03131"></label>
+   <label>Brush size <input type="range" id="psSize" min="2" max="60" value="10"><span id="psSizeV">10</span></label>
+   <div class="ps-grid" style="grid-template-columns:repeat(3,1fr)">
+    <button class="btn small" id="psSelErase" title="Erase selection to white">Erase sel</button>
+    <button class="btn small" id="psSelHi" title="Highlight selection">Hi sel</button>
+    <button class="btn small" id="psSelRedact" title="Redact selection">Redact sel</button>
+   </div>
+   <div class="ps-grid" style="grid-template-columns:1fr 1fr">
+    <button class="btn small" id="psUndo" title="Undo edit (Ctrl+Z)">↩ Undo</button>
+    <button class="btn small" id="psRedo" title="Redo edit (Ctrl+Y)">↪ Redo</button>
+   </div>
+   <h4>Adjust</h4>
+   <div id="psAdj"></div>
+   <label>Filter <select id="psFilter">
+     <option value="none">None</option><option value="grayscale">Grayscale</option>
+     <option value="sepia">Sepia</option><option value="invert">Invert</option>
+     <option value="autocontrast">Auto contrast</option><option value="equalize">Equalize</option>
+     <option value="posterize">Posterize</option><option value="solarize">Solarize</option>
+     <option value="detail">Detail</option><option value="smooth">Smooth</option>
+     <option value="edges">Find edges</option><option value="emboss">Emboss</option>
+   </select></label>
+   <h4>Transform</h4>
+   <div class="ps-grid" style="grid-template-columns:repeat(4,1fr)">
+    <button class="btn small" id="psRotL" title="Rotate left 90°">⟲</button>
+    <button class="btn small" id="psRotR" title="Rotate right 90°">⟳</button>
+    <button class="btn small" id="psFlipH" title="Flip horizontal">⇋</button>
+    <button class="btn small" id="psFlipV" title="Flip vertical">⇅</button>
+   </div>
+   <label>Rotate° <input type="range" id="psRotate" min="-45" max="45" value="0"><span id="psRotateV">0</span></label>
+   <label>Resize % <input type="range" id="psScale" min="25" max="200" value="100"><span id="psScaleV">100</span></label>
+   <button class="btn small" id="psResetAll">Reset all edits</button>
    <div id="lbCropCtl" style="display:none">
     <h4>Crop</h4>
     <p id="lbHint">Drag the blue box or its handles. Everything outside is cut from the PDF page.</p>
@@ -3302,6 +3568,11 @@ async function poll() {
       }
       if (ev.ev === "report_done") {
         S.reporting = false; S.building = false;
+        $("#quickPdf").disabled = false;
+        $("#quickPdf").textContent = "⚡ Quick PDF — All Ready ✓";
+        $("#quickFill").style.width = "100%";
+        setTimeout(() => { $("#quickBar").style.display = "none";
+          $("#quickPdf").textContent = "⚡ Quick PDF — All Ready"; }, 2500);
         $("#roSave").textContent = "💾 Save PDF";
         $("#sidePrimary").textContent = S.tab === "order" ? "💾 Save PDF" : "💾 Save settings";
         (ev.results || []).forEach(r => { if (r.ok) S.builtSet.add(r.name); });
@@ -3314,7 +3585,12 @@ async function poll() {
         const wasMine = S.building;
         if (S.reporting) {  // one-click report: more PDFs still coming
           if (ev.ok) S.builtSet.add(ev.pdf);
-          $("#roSave").textContent = "⚡ Report…";
+          S.quickDone = (S.quickDone || 0) + 1;
+          $("#quickPdf").textContent = "⚡ Building " + S.quickDone + "/" +
+            (S.quickTotal || "?") + " PDFs…";
+          $("#quickFill").style.width =
+            Math.round(100 * S.quickDone / Math.max(1, S.quickTotal || 1)) + "%";
+          $("#roSave").textContent = "⚡ Quick PDF…";
           renderPdfList(); updateBar();
           return;
         }
@@ -3412,9 +3688,15 @@ function dirty() { return S.items.map(i => i.rel).join("\n") !== S.loaded || edi
 function cleanEdit(e) {
   if (!e) return null;
   const crop = e.crop || [0,0,1,1], pad = e.pad || [0,0,0,0];
+  const out = { crop: crop.map(v=>Math.round(v*10000)/10000),
+                pad: pad.map(v=>Math.round(v*10000)/10000) };
+  if (e.adj && Object.keys(e.adj).length) out.adj = e.adj;
+  if (e.tf && Object.keys(e.tf).length) out.tf = e.tf;
+  if (e.filter && e.filter !== "none") out.filter = e.filter;
+  if (e.ann && e.ann.length) out.ann = e.ann;
   const full = crop[0]<=0.0001 && crop[1]<=0.0001 && crop[2]>=0.9999 && crop[3]>=0.9999;
-  if (full && pad.every(v => !v)) return null;
-  return { crop: crop.map(v=>Math.round(v*10000)/10000), pad: pad.map(v=>Math.round(v*10000)/10000) };
+  if (full && pad.every(v => !v) && Object.keys(out).length === 2) return null;
+  return out;
 }
 function imgUrl(rel, w, retry) {
   let u = "/img?path=" + encodeURIComponent(S.path) + "&rel=" + encodeURIComponent(rel)
@@ -4306,9 +4588,12 @@ async function runReport() {
       (S.pdf && dirty() ? " (the open PDF keeps your reorder/edits)"
         : " — important news on top, strongest context first") +
       " and write a summary into OutputPDF.")) return;
-  S.building = true; S.reporting = true;
-  $("#roSave").textContent = "⚡ Report…";
-  $("#sidePrimary").textContent = "⚡ Report…";
+  S.building = true; S.reporting = true; S.quickTotal = n; S.quickDone = 0;
+  $("#roSave").textContent = "⚡ Quick PDF…";
+  $("#sidePrimary").textContent = "⚡ Quick PDF…";
+  $("#quickPdf").disabled = true;
+  $("#quickPdf").textContent = "⚡ Building 0/" + n + " PDFs…";
+  $("#quickBar").style.display = "block"; $("#quickFill").style.width = "4%";
   updateBar();
   const r = await api("pdf_report_all", { path: S.path,
     current: (S.pdf && dirty()) ? { name: S.pdf,
@@ -4318,6 +4603,9 @@ async function runReport() {
     S.building = false; S.reporting = false;
     $("#roSave").textContent = "💾 Save PDF";
     $("#sidePrimary").textContent = "💾 Save PDF";
+    $("#quickPdf").disabled = false;
+    $("#quickPdf").textContent = "⚡ Quick PDF — All Ready";
+    $("#quickBar").style.display = "none";
     toast(r.error || "Could not start report", "error", 4500);
     updateBar();
   } else toast("⚡ Building " + r.pdfs + " PDFs (" + r.pages + " pages)…", "ok", 3000);
@@ -4411,6 +4699,7 @@ function epRender() {
 $("#roDup").onclick = runDuplicates;
 $("#roQuality").onclick = runQuality;
 $("#roReport").onclick = runReport;
+$("#quickPdf").onclick = runReport;
 $("#roEditPdf").onclick = runEditPdf;
 
 
@@ -4501,8 +4790,20 @@ document.addEventListener("keydown", e => {
    zoom/pan, prev/next, crop + white-padding editor. Edits are session
    state applied at PDF build; originals are never modified. ---- */
 const LB = { open:false, idx:-1, rel:"", tool:"view", crop:[0,0,1,1],
-  pad:[0,0,0,0], natW:0, natH:0, scale:1, fit:1, tx:0, ty:0, drag:null };
-function lbWorkingEdit() { return cleanEdit({ crop: LB.crop, pad: LB.pad }); }
+  pad:[0,0,0,0], adj:{}, tf:{}, filter:"none", ann:[], sel:null,
+  undo:[], redo:[], cloneSrc:null,
+  natW:0, natH:0, scale:1, fit:1, tx:0, ty:0, drag:null };
+function lbWorkingEdit() { return cleanEdit({ crop: LB.crop, pad: LB.pad,
+  adj: LB.adj, tf: LB.tf, filter: LB.filter, ann: LB.ann }); }
+function lbSnapshot() { return JSON.stringify(lbWorkingEdit()); }
+function lbPushUndo() { LB.undo.push(lbSnapshot()); if (LB.undo.length>60) LB.undo.shift(); LB.redo=[]; }
+function lbRestore(json) {
+  const e = json ? JSON.parse(json) : null;
+  LB.crop = e ? e.crop.slice() : [0,0,1,1]; LB.pad = e ? e.pad.slice() : [0,0,0,0];
+  LB.adj = (e && e.adj) || {}; LB.tf = (e && e.tf) || {};
+  LB.filter = (e && e.filter) || "none"; LB.ann = (e && e.ann) || [];
+  lbSyncPanel(); lbLayout();
+}
 function lbChanged() {
   return JSON.stringify(lbWorkingEdit()) !== JSON.stringify(S.edits[LB.rel] || null);
 }
@@ -4512,6 +4813,9 @@ function openLightbox(i) {
   const ed = S.edits[LB.rel];
   LB.crop = ed ? ed.crop.slice() : [0,0,1,1];
   LB.pad = ed ? ed.pad.slice() : [0,0,0,0];
+  LB.adj = (ed && ed.adj) || {}; LB.tf = (ed && ed.tf) || {};
+  LB.filter = (ed && ed.filter) || "none"; LB.ann = (ed && ed.ann) || [];
+  LB.sel = null; LB.undo = []; LB.redo = []; LB.cloneSrc = null;
   LB.tool = "view"; LB.scale = 1; LB.tx = 0; LB.ty = 0; LB.natW = 0;
   $("#lb").classList.add("open");
   const it = S.items[i];
@@ -4535,9 +4839,51 @@ function lbSetTool(t) {
   LB.tool = t; LB.scale = 1; LB.tx = 0; LB.ty = 0;
   lbSyncPanel(); lbLayout();
 }
+const PS_ADJ = [["brightness","Brightness",-100,100,0],["contrast","Contrast",-100,100,0],
+ ["saturation","Saturation",-100,100,0],["sharpness","Sharpness",-100,100,0],
+ ["blur","Blur",0,20,0],["gamma","Gamma",20,300,100],
+ ["levels_lo","Levels black",0,200,0],["levels_hi","Levels white",55,255,255]];
 function lbSyncPanel() {
   [["#lbToolView","view"],["#lbToolCrop","crop"],["#lbToolPad","pad"]]
     .forEach(([id,t]) => $(id).classList.toggle("on", LB.tool === t));
+  $$("#psGrid [data-ps]").forEach(b => b.classList.toggle("on", LB.tool === b.dataset.ps));
+  $("#lbStage").classList.toggle("drawmode",
+    !["view","crop","pad"].includes(LB.tool));
+  const adj = $("#psAdj");
+  if (!adj.children.length) {
+    PS_ADJ.forEach(([k,label,lo,hi,dv]) => {
+      const row = document.createElement("label");
+      row.innerHTML = label + ' <input type="range" data-adj="' + k +
+        '" min="' + lo + '" max="' + hi + '" value="' + dv + '"><span>' + dv + "</span>";
+      adj.appendChild(row);
+    });
+    $$("#psAdj [data-adj]").forEach(inp => inp.oninput = () => {
+      const k = inp.dataset.adj, v = +inp.value;
+      inp.nextElementSibling.textContent = v;
+      if (k === "gamma") { if (v===100) delete LB.adj.gamma; else LB.adj.gamma = v/100; }
+      else if (k.startsWith("levels")) {
+        const cur = LB.adj.levels || [0,255];
+        cur[k === "levels_lo" ? 0 : 1] = v;
+        if (cur[0]===0 && cur[1]===255) delete LB.adj.levels; else LB.adj.levels = cur;
+      } else { if (!v) delete LB.adj[k]; else LB.adj[k] = v; }
+      lbPreviewFx();
+    });
+    $$("#psAdj [data-adj]").forEach(inp => inp.onchange = () => lbPushUndo());
+  }
+  $$("#psAdj [data-adj]").forEach(inp => {
+    const k = inp.dataset.adj; let v = 0;
+    if (k === "gamma") v = Math.round((LB.adj.gamma || 1) * 100);
+    else if (k === "levels_lo") v = (LB.adj.levels || [0,255])[0];
+    else if (k === "levels_hi") v = (LB.adj.levels || [0,255])[1];
+    else v = LB.adj[k] || 0;
+    inp.value = v; inp.nextElementSibling.textContent = v;
+  });
+  $("#psFilter").value = LB.filter || "none";
+  $("#psRotate").value = Math.max(-45, Math.min(45, LB.tf.rotate || 0));
+  $("#psRotateV").textContent = LB.tf.rotate || 0;
+  $("#psScale").value = LB.tf.scale || 100;
+  $("#psScaleV").textContent = LB.tf.scale || 100;
+  lbPreviewFx();
   $("#lbCropCtl").style.display = LB.tool === "crop" ? "" : "none";
   $("#lbPadCtl").style.display = LB.tool === "pad" ? "" : "none";
   $("#lbStage").classList.toggle("cropmode", LB.tool === "crop");
@@ -4546,6 +4892,91 @@ function lbSyncPanel() {
   $("#lbPadB").value = pct(LB.pad[2]); $("#lbPadL").value = pct(LB.pad[3]);
   const all = LB.pad.every(v => v === LB.pad[0]) ? pct(LB.pad[0]) : 0;
   $("#lbPadAll").value = Math.min(30, all); $("#lbPadAllV").textContent = all;
+}
+function lbPreviewFx() {
+  const img = $("#lbImg"); if (!img) return;
+  const a = LB.adj, f = [];
+  if (a.brightness) f.push("brightness(" + (1 + a.brightness/100) + ")");
+  if (a.contrast) f.push("contrast(" + (1 + a.contrast/100) + ")");
+  if (a.saturation) f.push("saturate(" + Math.max(0, 1 + a.saturation/100) + ")");
+  if (a.blur) f.push("blur(" + (a.blur/4) + "px)");
+  const fm = {grayscale:"grayscale(1)",sepia:"sepia(.7)",invert:"invert(1)",
+    autocontrast:"contrast(1.15)",equalize:"contrast(1.25) brightness(1.05)"};
+  if (fm[LB.filter]) f.push(fm[LB.filter]);
+  img.style.filter = f.join(" ");
+  const t = LB.tf, tr = [];
+  if (t.rotate) tr.push("rotate(" + t.rotate + "deg)");
+  if (t.flip_h) tr.push("scaleX(-1)");
+  if (t.flip_v) tr.push("scaleY(-1)");
+  if (t.scale) tr.push("scale(" + t.scale/100 + ")");
+  img.style.transform = tr.join(" ");
+}
+function lbInnerRect() {
+  const c = $("#lbCanvas").getBoundingClientRect();
+  const cropMode = LB.tool === "crop";
+  const padL = cropMode?0:LB.pad[3], padR = cropMode?0:LB.pad[1];
+  const padT = cropMode?0:LB.pad[0], padB = cropMode?0:LB.pad[2];
+  const iw = c.width/(1+padL+padR), ih = c.height/(1+padT+padB);
+  return { left: c.left + padL*iw, top: c.top + padT*ih, width: iw, height: ih,
+           cLeft: c.left, cTop: c.top, cW: c.width, cH: c.height };
+}
+function lbFrac(e) {
+  const r = lbInnerRect();
+  return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),
+          Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))];
+}
+function lbDrawOverlay() {
+  const cv = $("#lbDraw"), canvas = $("#lbCanvas");
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== W*2) { cv.width = W*2; cv.height = H*2; }
+  const ctx = cv.getContext("2d"); ctx.setTransform(2,0,0,2,0,0);
+  ctx.clearRect(0,0,W,H);
+  const cropMode = LB.tool === "crop";
+  const padL = cropMode?0:LB.pad[3], padR = cropMode?0:LB.pad[1];
+  const padT = cropMode?0:LB.pad[0], padB = cropMode?0:LB.pad[2];
+  const iw = W/(1+padL+padR), ih = H/(1+padT+padB);
+  const ox = padL*iw, oy = padT*ih;
+  const X = v => ox + v*iw, Y = v => oy + v*ih;
+  const drawAnn = it => {
+    ctx.strokeStyle = it.color || "#e03131"; ctx.fillStyle = it.color || "#e03131";
+    ctx.lineWidth = Math.max(1,(it.size||6)/1000*iw); ctx.lineCap="round"; ctx.lineJoin="round";
+    const pts = (it.pts||[]).map(q=>[X(q[0]),Y(q[1])]);
+    if (["draw","erase","clone"].includes(it.k) && pts.length) {
+      if (it.k==="erase") ctx.strokeStyle="#fff";
+      if (it.k==="clone") ctx.strokeStyle="rgba(0,160,255,.6)";
+      ctx.beginPath(); pts.forEach((q,i)=> i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])); ctx.stroke();
+    } else if (it.k === "text") {
+      ctx.font = "700 " + Math.max(10,(it.size||6)*4/1000*iw) + "px sans-serif";
+      ctx.fillText(it.text||"", X(it.x||0), Y(it.y||0));
+    } else if (it.x !== undefined) {
+      const x=X(Math.min(it.x,it.x2)), y=Y(Math.min(it.y,it.y2));
+      const w=Math.abs(X(it.x2)-X(it.x)), h=Math.abs(Y(it.y2)-Y(it.y));
+      if (it.k==="highlight"||it.k==="sel_highlight"){ctx.fillStyle="rgba(255,230,0,.45)";ctx.fillRect(x,y,w,h);}
+      else if (it.k==="redact"||it.k==="sel_redact"){ctx.fillStyle="#000";ctx.fillRect(x,y,w,h);}
+      else if (it.k==="sel_erase"){ctx.fillStyle="#fff";ctx.fillRect(x,y,w,h);}
+      else if (it.k==="ellipse"){ctx.beginPath();ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,7);ctx.stroke();}
+      else if (it.k==="line"){ctx.beginPath();ctx.moveTo(X(it.x),Y(it.y));ctx.lineTo(X(it.x2),Y(it.y2));ctx.stroke();}
+      else ctx.strokeRect(x,y,w,h);
+      if (it.shape==="lasso" && pts.length>2){
+        ctx.fillStyle = it.k.includes("highlight")?"rgba(255,230,0,.45)":
+          it.k.includes("redact")?"#000":"#fff";
+        ctx.beginPath(); pts.forEach((q,i)=> i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  };
+  LB.ann.forEach(drawAnn);
+  if (LB.drag && LB.drag.ann) drawAnn(LB.drag.ann);
+  const sel = $("#lbSel");
+  if (LB.sel && LB.sel.shape !== "lasso") {
+    sel.style.display="block";
+    sel.style.left=X(Math.min(LB.sel.x,LB.sel.x2))+"px";
+    sel.style.top=Y(Math.min(LB.sel.y,LB.sel.y2))+"px";
+    sel.style.width=Math.abs(X(LB.sel.x2)-X(LB.sel.x))+"px";
+    sel.style.height=Math.abs(Y(LB.sel.y2)-Y(LB.sel.y))+"px";
+    sel.style.borderRadius = LB.sel.shape==="ellipse" ? "50%" : "0";
+  } else sel.style.display="none";
 }
 /* Layout: canvas = cropped image + white padding (pad tool/view), or
    full image with crop overlay (crop tool). Fit into stage, then
@@ -4594,6 +5025,7 @@ function lbLayout() {
     canvas.style.overflow = "hidden";
   }
   if (cropMode) canvas.style.overflow = "visible";
+  lbDrawOverlay();
 }
 function lbApply() {
   const next = lbWorkingEdit(), prev = S.edits[LB.rel] || null;
@@ -4606,7 +5038,8 @@ function lbApply() {
 $("#lbApply").onclick = lbApply;
 $("#lbCancel").onclick = () => closeLightbox(false);
 $("#lbClose").onclick = () => closeLightbox(false);
-$("#lbRemove").onclick = () => { LB.crop = [0,0,1,1]; LB.pad = [0,0,0,0]; lbApply(); };
+$("#lbRemove").onclick = () => { LB.crop=[0,0,1,1]; LB.pad=[0,0,0,0];
+  LB.adj={}; LB.tf={}; LB.filter="none"; LB.ann=[]; lbApply(); };
 $("#lbDelete").onclick = async () => {
   const it = S.items[LB.idx]; if (!it) return;
   if (!confirm("Delete this image?\n\n" + it.file + "\n\nIt moves to PDF Maker trash (Undo with Ctrl+Z) and leaves this PDF.")) return;
@@ -4623,6 +5056,37 @@ $("#lbDelete").onclick = async () => {
 $("#lbToolView").onclick = () => lbSetTool("view");
 $("#lbToolCrop").onclick = () => lbSetTool("crop");
 $("#lbToolPad").onclick = () => lbSetTool("pad");
+$$("#psGrid [data-ps]").forEach(b => b.onclick = () => lbSetTool(b.dataset.ps));
+$("#psSize").oninput = e => $("#psSizeV").textContent = e.target.value;
+$("#psFilter").onchange = e => { lbPushUndo(); LB.filter = e.target.value; lbPreviewFx(); };
+$("#psRotate").oninput = e => { LB.tf.rotate = +e.target.value || undefined;
+  if (!LB.tf.rotate) delete LB.tf.rotate; $("#psRotateV").textContent = e.target.value; lbPreviewFx(); };
+$("#psRotate").onchange = () => lbPushUndo();
+$("#psScale").oninput = e => { const v=+e.target.value;
+  if (v===100) delete LB.tf.scale; else LB.tf.scale=v;
+  $("#psScaleV").textContent=v; lbPreviewFx(); };
+$("#psScale").onchange = () => lbPushUndo();
+const psTf = fn => () => { lbPushUndo(); fn(); lbSyncPanel(); lbLayout(); };
+$("#psRotL").onclick = psTf(() => LB.tf.rotate = ((LB.tf.rotate||0)-90+540)%360-180 || undefined);
+$("#psRotR").onclick = psTf(() => LB.tf.rotate = ((LB.tf.rotate||0)+90+540)%360-180 || undefined);
+$("#psFlipH").onclick = psTf(() => LB.tf.flip_h = LB.tf.flip_h ? undefined : 1);
+$("#psFlipV").onclick = psTf(() => LB.tf.flip_v = LB.tf.flip_v ? undefined : 1);
+$("#psResetAll").onclick = () => { lbPushUndo(); LB.crop=[0,0,1,1]; LB.pad=[0,0,0,0];
+  LB.adj={}; LB.tf={}; LB.filter="none"; LB.ann=[]; LB.sel=null; lbSyncPanel(); lbLayout(); };
+$("#psUndo").onclick = () => { if (!LB.undo.length) return;
+  LB.redo.push(lbSnapshot()); lbRestore(LB.undo.pop()); };
+$("#psRedo").onclick = () => { if (!LB.redo.length) return;
+  LB.undo.push(lbSnapshot()); lbRestore(LB.redo.pop()); };
+function psSelAction(k) {
+  if (!LB.sel) { toast("Select an area first (▭ / ◯ / ➰)", "warn", 2200); return; }
+  lbPushUndo();
+  LB.ann.push(Object.assign({}, LB.sel, { k, color: $("#psColor").value,
+    size: +$("#psSize").value }));
+  LB.sel = null; lbLayout();
+}
+$("#psSelErase").onclick = () => psSelAction("sel_erase");
+$("#psSelHi").onclick = () => psSelAction("sel_highlight");
+$("#psSelRedact").onclick = () => psSelAction("sel_redact");
 $("#lbCropReset").onclick = () => { LB.crop = [0,0,1,1]; lbLayout(); };
 $("#lbPadReset").onclick = () => { LB.pad = [0,0,0,0]; lbSyncPanel(); lbLayout(); };
 $("#lbFit").onclick = () => { LB.scale = 1; LB.tx = 0; LB.ty = 0; lbLayout(); };
@@ -4665,6 +5129,32 @@ $("#lbStage").addEventListener("pointerdown", e => {
     LB.drag = { kind: h ? "handle" : (inside ? "move" : "new"), h,
                 sx: fx, sy: fy, crop: LB.crop.slice() };
     if (!h && !inside) LB.crop = [fx, fy, fx, fy];
+  } else if (!["view","pad"].includes(LB.tool)) {
+    const [fx, fy] = lbFrac(e);
+    const color = $("#psColor").value, size = +$("#psSize").value;
+    if (LB.tool === "text") {
+      const txt = prompt("Text to add:");
+      if (txt) { lbPushUndo(); LB.ann.push({k:"text",x:fx,y:fy,text:txt,color,size}); lbLayout(); }
+      return;
+    }
+    if (LB.tool === "wand") {
+      lbPushUndo(); LB.ann.push({k:"wand_erase",x:fx,y:fy,color,size:30});
+      toast("Magic wand erase added — applies in PDF", "ok", 2000); lbLayout(); return;
+    }
+    if (LB.tool === "clone" && e.altKey) {
+      LB.cloneSrc = [fx, fy]; toast("Clone source set — now paint", "ok", 1800); return;
+    }
+    if (["marquee","ellipse","lasso"].includes(LB.tool)) {
+      LB.drag = { kind:"sel", shape: LB.tool==="marquee"?"rect":LB.tool,
+                  sx:fx, sy:fy, pts:[[fx,fy]] };
+    } else if (["draw","erase","clone"].includes(LB.tool)) {
+      if (LB.tool==="clone" && !LB.cloneSrc) {
+        toast("Alt+click the spot to copy from first", "warn", 2400); return; }
+      LB.drag = { kind:"ann", ann:{ k:LB.tool, pts:[[fx,fy]], color, size,
+        sx: LB.cloneSrc ? LB.cloneSrc[0] : 0, sy: LB.cloneSrc ? LB.cloneSrc[1] : 0 } };
+    } else {
+      LB.drag = { kind:"ann", ann:{ k:LB.tool, x:fx, y:fy, x2:fx, y2:fy, color, size } };
+    }
   } else {
     LB.drag = { kind: "pan", sx: e.clientX, sy: e.clientY, tx: LB.tx, ty: LB.ty };
   }
@@ -4676,6 +5166,16 @@ document.addEventListener("pointermove", e => {
   if (d.kind === "pan") {
     LB.tx = d.tx + e.clientX - d.sx; LB.ty = d.ty + e.clientY - d.sy;
     lbLayout(); return;
+  }
+  if (d.kind === "sel" || d.kind === "ann") {
+    const [fx, fy] = lbFrac(e);
+    if (d.kind === "sel") {
+      d.pts.push([fx,fy]);
+      LB.sel = { shape:d.shape, x:d.sx, y:d.sy, x2:fx, y2:fy,
+                 pts: d.shape==="lasso" ? d.pts.slice() : undefined };
+    } else if (d.ann.pts) d.ann.pts.push([fx,fy]);
+    else { d.ann.x2 = fx; d.ann.y2 = fy; }
+    lbDrawOverlay(); return;
   }
   const r = $("#lbCanvas").getBoundingClientRect();
   const fx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
@@ -4697,13 +5197,27 @@ document.addEventListener("pointermove", e => {
   }
   LB.crop = [x0,y0,x1,y1]; lbLayout();
 });
-document.addEventListener("pointerup", () => { LB.drag = null; });
+document.addEventListener("pointerup", () => {
+  if (LB.drag && LB.drag.kind === "ann") {
+    lbPushUndo(); LB.ann.push(LB.drag.ann); lbLayout();
+  }
+  LB.drag = null;
+});
 document.addEventListener("keydown", e => {
   if (!LB.open) return;
   if (e.key === "Escape") { e.preventDefault(); closeLightbox(false); }
   else if (e.key === "ArrowLeft") lbNav(-1);
   else if (e.key === "ArrowRight") lbNav(1);
   else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) lbApply();
+  else if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="z") { e.preventDefault(); $("#psUndo").click(); }
+  else if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="y") { e.preventDefault(); $("#psRedo").click(); }
+  else if (!e.ctrlKey && !e.metaKey && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) {
+    const map = {m:"marquee",l:"lasso",w:"wand",b:"draw",e:"erase",s:"clone",
+                 t:"text",h:"highlight",r:"redact",c:"crop",v:"view"};
+    const t = map[e.key.toLowerCase()];
+    if (t) lbSetTool(t);
+    else if ((e.key==="Delete"||e.key==="Backspace") && LB.sel) psSelAction("sel_erase");
+  }
 });
 window.addEventListener("resize", () => { if (LB.open) lbLayout(); });
 
