@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.3.5"
+VERSION = "2.4.0"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,11 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.4.0", "date": "2027-01-01", "items": [
+        "Warm frosted-glass theme: peach ambient glow, translucent 24px panels, white pill rows",
+        "Black pill primary actions, glass pill buttons, warm dark variant",
+        "Light warm glass is the new default look (theme toggle still works)",
+    ]},
     {"version": "2.3.5", "date": "2027-01-01", "items": [
         "QC from real screenshots: Quick PDF label no longer clipped, chip bar stays one row",
         "Type scale capped for scaled Windows displays, rail icons visible in dark mode",
@@ -3850,7 +3855,7 @@ body.perf #appModal,body.perf #appModal .am-card{transition:none}
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.5</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.4.0</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -6045,7 +6050,7 @@ async function loadSettings(force) {
     <div class="card"><h4>Skip these folders</h4><textarea id="cBl" rows="3">${esc(c.blacklist.join("\n"))}</textarea></div>
     <div class="card"><h4>Updates</h4>
       <p class="sub" style="margin-top:0">PDF Maker updates itself automatically when a new version is released — no manual download. If you've reordered pages, the update waits until you Save PDF.</p>
-      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.3.1")}</p>
+      <p class="sub" id="updStatus">${esc((S.update && S.update.message) || "Version v2.4.0")}</p>
       <button class="btn small" id="cUpd"> Check for updates</button>
       <button class="btn small" id="cUpdLog">Open update log</button>
       <p class="sub">Update log: %TEMP%&#92;pdfmaker-update.log</p></div>
@@ -6678,7 +6683,7 @@ drawRail();drawEst();
    performance mode, pinch/swipe gestures, calendar view,
    favourite tools bar, settings update + About/What's-new ---- */
 (function(){
-const APP_V = "2.3.1";
+const APP_V = "2.4.0";
 const css = document.createElement("style"); css.textContent = `
 .tm-card.wide{width:min(1180px,97vw)}
 .sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -7359,7 +7364,7 @@ setTimeout(async () => {
   S.zoom = [50, 75, 100].includes(+ui.zoom) ? +ui.zoom : 100;
   $("#roZoom").value = String(S.zoom);
   S.mode = ["grid","compact"].includes(ui.mode) ? ui.mode : "list";
-  if (ui.theme) { document.body.classList.add(ui.theme); $("#themeBtn").textContent = ui.theme==="dark"?"":""; }
+  if (ui.theme && !window.__pmWarmDefault) { document.body.classList.add(ui.theme); $("#themeBtn").textContent = ui.theme==="dark"?"":""; }
   if (ui.accent) { document.documentElement.style.setProperty("--pri",ui.accent); $("#accentPick").value=ui.accent; }
   if (ui.density) { S.density=+ui.density; $("#density").value=S.density; }
   if (ui.sound===0) { S.sound=false; $("#soundBtn").textContent=""; }
@@ -7807,7 +7812,7 @@ body:not(.dark) .card,body:not(.dark) .empty-art{
  border-color:rgba(255,255,255,.95);color:#1c1917}
 #sidePanel .seg,#roPdfs .pdf-item{border-radius:999px}
 .pdf-item{position:relative;padding-right:32px!important}
-.pdf-item::after{content:"\203A";position:absolute;right:16px;top:50%;
+.pdf-item::after{content:"›";position:absolute;right:16px;top:50%;
  transform:translateY(-50%);color:var(--faint);font-size:18px;line-height:1}
 .pdf-item .meta{background:rgba(148,163,184,.25);border-radius:999px;
  padding:2px 8px;font-variant-numeric:tabular-nums}
@@ -7819,6 +7824,142 @@ body.perf .card,body.perf .empty-art{background:var(--card);box-shadow:none}
 `;document.head.appendChild(st);
 const tag=document.querySelector(".brand .tagline");
 if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.5");
+})();
+</script>
+
+<script>
+/* v2.4.0 warm frosted glass, owner reference implemented properly:
+   peach/pink ambient field, translucent panels, white pill rows + chevron,
+   count badges, black pill CTA. Light is default once; dark = warm plum. */
+(function(){
+try{if(!localStorage.getItem("pm-v240-warm")){
+ localStorage.setItem("pm-v240-warm","1");
+ localStorage.setItem("pm-theme","light");localStorage.setItem("pm_auto_dark","0");
+ window.__pmWarmDefault=true;
+ document.body.classList.remove("dark");document.body.classList.add("light");
+}}catch(e){}
+const st=document.createElement("style");st.id="v240";st.textContent=`
+:root{--warm-ink:#211a17;--warm-sub:#6f5f58}
+body:not(.dark){--bg:#f7e8dd;--card:rgba(255,251,247,.72);--surface:rgba(255,255,255,.78);
+ --surface-2:rgba(255,255,255,.62);--surface-3:rgba(255,244,235,.85);
+ --side:rgba(255,248,242,.66);--glass:rgba(255,250,245,.72);
+ --text:#211a17;--sub:#6f5f58;--faint:#8a766c;--border:rgba(255,255,255,.75);
+ --chip:rgba(255,255,255,.85)}
+body.dark{--bg:#241419;--card:rgba(58,34,42,.72);--surface:rgba(66,40,48,.78);
+ --surface-2:rgba(74,46,54,.66);--surface-3:rgba(84,54,62,.85);
+ --side:rgba(52,30,38,.70);--glass:rgba(58,34,42,.72);
+ --text:#fff5ef;--sub:#e3c8bd;--faint:#c4a294;--border:rgba(255,214,196,.22);
+ --chip:rgba(255,220,205,.16)}
+body{background:
+ radial-gradient(900px 560px at 12% -10%,rgba(255,171,120,.75),transparent 62%),
+ radial-gradient(820px 520px at 92% 4%,rgba(255,150,190,.62),transparent 64%),
+ radial-gradient(760px 520px at 55% 112%,rgba(255,205,140,.66),transparent 66%),
+ linear-gradient(135deg,#f9e3d5 0%,#f6d9dc 48%,#f3e2cf 100%)!important;
+ background-attachment:fixed!important;color:var(--text)}
+body.dark{background:
+ radial-gradient(900px 560px at 10% -10%,rgba(234,120,70,.42),transparent 62%),
+ radial-gradient(820px 520px at 94% 2%,rgba(219,90,140,.38),transparent 64%),
+ radial-gradient(760px 520px at 52% 114%,rgba(217,150,70,.34),transparent 66%),
+ linear-gradient(135deg,#2b171d 0%,#331a26 52%,#2a1a16 100%)!important;
+ background-attachment:fixed!important}
+#shell,#main,.view,#roScroll,.view-scroll{background:transparent!important}
+/* frosted panels (gradient translucency, no backdrop blur = no flicker) */
+#sidebar,#rail{background:linear-gradient(165deg,rgba(255,255,255,.58),rgba(255,231,218,.42) 55%,rgba(252,220,232,.46))!important;
+ border-right:1px solid rgba(255,255,255,.8);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.9),24px 0 48px -32px rgba(176,92,52,.45)}
+body.dark #sidebar,body.dark #rail{background:linear-gradient(165deg,rgba(84,48,58,.66),rgba(62,34,44,.58) 55%,rgba(74,42,50,.62))!important;
+ border-right-color:rgba(255,214,196,.2);box-shadow:inset 0 1px 0 rgba(255,230,218,.18),24px 0 48px -32px rgba(0,0,0,.6)}
+#roBar,#v18Bar{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,238,228,.38))!important;
+ border-bottom:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+body.dark #roBar,body.dark #v18Bar{background:linear-gradient(180deg,rgba(84,48,58,.6),rgba(62,34,44,.5))!important;
+ border-bottom-color:rgba(255,214,196,.18);box-shadow:inset 0 1px 0 rgba(255,230,218,.15)}
+.card,.tm-card,.cmd-card,#appModal .am-card,.upd-card,.empty-art,#roPages .empty-art{
+ border-radius:24px!important;
+ background:linear-gradient(150deg,rgba(255,255,255,.72),rgba(255,238,226,.55) 52%,rgba(253,226,238,.6))!important;
+ border:1px solid rgba(255,255,255,.9)!important;
+ box-shadow:inset 0 1px 0 #fff,0 28px 56px -28px rgba(176,92,52,.5)!important;color:var(--text)}
+body.dark .card,body.dark .tm-card,body.dark .cmd-card,body.dark .empty-art,body.dark #roPages .empty-art{
+ background:linear-gradient(150deg,rgba(92,54,64,.72),rgba(70,40,50,.62) 52%,rgba(82,46,58,.68))!important;
+ border-color:rgba(255,214,196,.24)!important;
+ box-shadow:inset 0 1px 0 rgba(255,230,218,.2),0 28px 56px -28px rgba(0,0,0,.65)!important}
+.card h4{font-weight:750;letter-spacing:-.01em}
+/* white pill rows + chevron + count badge */
+.pdf-item,#pdDays button,.day-chip{border-radius:999px!important;
+ background:rgba(255,255,255,.92)!important;color:#211a17!important;
+ border:1px solid rgba(255,255,255,.95)!important;
+ box-shadow:inset 0 1px 0 #fff,0 10px 24px -14px rgba(150,80,50,.55)!important;
+ padding:10px 36px 10px 16px!important;position:relative;text-align:left}
+.pdf-item::after{content:"\\203A";position:absolute;right:16px;top:50%;transform:translateY(-50%);
+ color:#a08a7f;font-size:20px;line-height:1}
+.pdf-item:hover{background:#fff!important}
+.pdf-item.on,.pdf-item.sel{background:#211a17!important;color:#fff7f0!important}
+.pdf-item .meta,.pdf-item .count{background:#e9ddd6!important;color:#5f4c43!important;
+ border-radius:999px;padding:2px 9px;font-variant-numeric:tabular-nums;font-weight:700}
+body.dark .pdf-item{background:rgba(255,240,232,.94)!important}
+body.dark .pdf-item.on{background:#fff1e8!important;color:#2b171d!important}
+/* inputs: white pills */
+input,select,textarea{border-radius:16px!important;background:rgba(255,255,255,.9)!important;
+ color:#211a17!important;border:1px solid rgba(255,255,255,.95)!important;
+ box-shadow:inset 0 1px 0 #fff,0 8px 20px -14px rgba(150,80,50,.5)}
+textarea{border-radius:20px!important}
+input:focus,select:focus,textarea:focus{outline:2px solid rgba(234,120,70,.65);outline-offset:1px}
+#sideSearch{border-radius:999px!important;background:rgba(255,255,255,.85)!important;
+ border:1px solid rgba(255,255,255,.95)!important;box-shadow:inset 0 1px 0 #fff,0 10px 24px -16px rgba(150,80,50,.55)}
+#sideSearch input{background:transparent!important;box-shadow:none;border:0!important}
+/* glass pill buttons */
+.btn,.chip,.fchip,.seg button,.mode-seg button{
+ border-radius:999px!important;
+ background:linear-gradient(180deg,rgba(255,255,255,.82),rgba(255,240,230,.55) 52%,rgba(246,222,210,.6))!important;
+ border:1px solid rgba(255,255,255,.95)!important;color:#2b201b!important;
+ box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(190,140,115,.3),0 10px 24px -14px rgba(150,80,50,.6)!important}
+.btn:hover,.chip:hover,.fchip:hover{background:linear-gradient(180deg,#fff,rgba(255,244,236,.8))!important}
+body.dark .btn,body.dark .chip,body.dark .fchip,body.dark .seg button,body.dark .mode-seg button{
+ background:linear-gradient(180deg,rgba(255,230,218,.22),rgba(255,214,196,.1) 52%,rgba(255,200,180,.14))!important;
+ border-color:rgba(255,230,218,.35)!important;color:#fff5ef!important;
+ box-shadow:inset 0 1px 0 rgba(255,240,232,.35),0 10px 24px -14px rgba(0,0,0,.6)!important}
+.rail-btn{border-radius:50%!important;width:42px;height:42px;
+ background:linear-gradient(180deg,rgba(255,255,255,.75),rgba(255,236,226,.45))!important;
+ border:1px solid rgba(255,255,255,.95)!important;color:#4a3730!important;
+ box-shadow:inset 0 1px 0 #fff,0 10px 24px -14px rgba(150,80,50,.6)!important}
+body.dark .rail-btn{background:linear-gradient(180deg,rgba(255,230,218,.24),rgba(255,214,196,.1))!important;
+ border-color:rgba(255,230,218,.35)!important;color:#ffe9dd!important}
+.chip.on,.fchip.on,.seg button.on,.mode-seg button.on,.rail-btn.on{
+ background:#211a17!important;color:#fff7f0!important;border-color:#211a17!important}
+body.dark .chip.on,body.dark .fchip.on,body.dark .seg button.on,body.dark .rail-btn.on{
+ background:#fff1e8!important;color:#2b171d!important;border-color:#fff1e8!important}
+/* black pill primary CTA */
+#sidePrimary,#roSave,.btn.pri{background:#17120f!important;color:#fff8f2!important;
+ border:1px solid rgba(255,255,255,.55)!important;border-radius:999px!important;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 16px 32px -16px rgba(60,35,25,.75)!important;font-weight:750}
+#sidePrimary:hover,#roSave:hover,.btn.pri:hover{background:#2b201b!important}
+#quickPdf{background:linear-gradient(180deg,#ff9a52,#f97316 55%,#ea580c)!important;color:#fff!important;
+ border:1px solid rgba(255,255,255,.7)!important;border-radius:999px!important;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 16px 34px -16px rgba(234,88,12,.8)!important;font-weight:800}
+.side-label{color:#8a6f62!important;letter-spacing:.12em;font-weight:750}
+body.dark .side-label{color:#d8b3a4!important}
+.brand h1{letter-spacing:-.02em}
+.sub{color:var(--sub)!important}
+#roBar .grp{background:rgba(255,255,255,.42)!important;border:1px solid rgba(255,255,255,.7)!important;border-radius:999px!important}
+body.dark #roBar .grp{background:rgba(255,220,205,.1)!important;border-color:rgba(255,214,196,.2)!important}
+/* performance mode: flat, no glow */
+body.perf{background:var(--bg)!important}
+body.perf #sidebar,body.perf #rail,body.perf #roBar,body.perf .card,body.perf .btn,
+body.perf .chip,body.perf .pdf-item{background:var(--surface)!important;box-shadow:none!important}
+body.dark input,body.dark select,body.dark textarea{background:rgba(255,240,232,.94)!important;color:#2b171d!important}
+body.dark .seg button,body.dark #tabs button{color:#ffe9dd!important}
+body.dark .seg button.on,body.dark #tabs button.on{background:#fff1e8!important;color:#2b171d!important}
+body.perf #sidePrimary,body.perf #roSave{background:#17120f!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+`;document.head.appendChild(st);
+const tag=document.querySelector(".brand .tagline");
+if(tag)tag.textContent=tag.textContent.replace(/v[\\d.]+/,"v2.4.0");
+try{const q=new URLSearchParams(location.search);
+ if(q.get("theme")==="dark"){document.body.classList.add("dark");document.body.classList.remove("light")}
+ if(q.get("theme")==="light"){document.body.classList.remove("dark");document.body.classList.add("light")}
+ if(q.get("expand")==="1")document.body.classList.remove("rail");
+ if(q.get("view"))setTimeout(()=>{["tourVeil","tourCard"].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display="none"});
+  const b=document.querySelector('[data-k="'+q.get("view")+'"]');if(b)b.click()},2600);
+}catch(e){}
 })();
 </script>
 </body></html>
