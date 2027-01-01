@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.3.3"
+VERSION = "2.3.4"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,7 +186,7 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
-    {"version": "2.3.3", "date": "2027-01-01", "items": [
+    {"version": "2.3.4", "date": "2027-01-01", "items": [
         "QC from real screenshots: Quick PDF label no longer clipped, chip bar stays one row",
         "Type scale capped for scaled Windows displays, rail icons visible in dark mode",
         "Empty state icon aligned, sidebar text no longer clipped by the footer",
@@ -3850,7 +3850,7 @@ body.perf #appModal,body.perf #appModal .am-card{transition:none}
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.3</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.4</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -7655,9 +7655,9 @@ function qcDom(){
   document.querySelectorAll(".toast").forEach(t=>{
    if(/folder not found yet/i.test(t.textContent))t.remove();});}
  const tag=document.querySelector(".brand .tagline");
- if(tag&&!/v2\.3\.1/.test(tag.textContent))tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.1");
+ /* version label owned by newest layer; do not rewrite here (observer loop flicker) */
 }
-new MutationObserver(()=>qcDom()).observe(document.body,{childList:true,subtree:true});
+let _qcT=null;new MutationObserver(()=>{if(_qcT)return;_qcT=setTimeout(()=>{_qcT=null;qcDom();},250);}).observe(document.body,{childList:true,subtree:true});
 qcDom();
 })();
 </script>
@@ -7732,7 +7732,56 @@ body.rail #sidebar{padding-left:56px!important}
 #crumb b{color:var(--text)!important}
 `;document.head.appendChild(st);
 const tag=document.querySelector(".brand .tagline");
-if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.3");
+if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.4");
+})();
+</script>
+
+<script>
+/* v2.3.4 sidebar flicker/click fix + frosted glass buttons (owner reference) */
+(function(){const st=document.createElement("style");st.id="v234";st.textContent=`
+/* flicker: no backdrop blur repaint on sidebar/rail, no transitions there */
+#sidebar,#rail{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+ background:var(--side,#0f1420);transition:none!important;animation:none!important}
+body:not(.dark) #sidebar,body:not(.dark) #rail{background:#f5f6f8}
+#rail{pointer-events:auto;z-index:60}
+.rail-btn{pointer-events:auto;cursor:pointer;position:relative;z-index:61}
+#sidePanel{pointer-events:auto}
+/* frosted glass pill/circle buttons: thin bright rim, inner highlight,
+   soft shadow, muted grey-blue. No backdrop blur (perf); gradient only. */
+.btn,.chip,.fchip,.seg button,.mode-seg button,.rail-btn{
+ border-radius:999px;
+ background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05) 45%,rgba(148,163,184,.10));
+ border:1px solid rgba(255,255,255,.38);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.12),
+  0 8px 24px -10px rgba(15,23,42,.45);
+ color:var(--text)}
+body:not(.dark) .btn,body:not(.dark) .chip,body:not(.dark) .fchip,
+body:not(.dark) .seg button,body:not(.dark) .mode-seg button,body:not(.dark) .rail-btn{
+ background:linear-gradient(180deg,rgba(255,255,255,.85),rgba(226,232,240,.55) 50%,rgba(203,213,225,.45));
+ border-color:rgba(255,255,255,.9);
+ box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(148,163,184,.35),
+  0 8px 24px -12px rgba(71,85,105,.45);color:#1e293b}
+.rail-btn{border-radius:50%;width:40px;height:40px}
+.btn:hover,.chip:hover,.fchip:hover,.rail-btn:hover{
+ background:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.10) 50%,rgba(148,163,184,.16))}
+.btn:active,.chip:active,.rail-btn:active{transform:scale(.97)}
+.btn.pri,#quickPdf{border-color:rgba(255,255,255,.5)}
+.chip.on,.fchip.on,.seg button.on,.mode-seg button.on{
+ background:linear-gradient(180deg,rgba(96,165,250,.85),rgba(37,99,235,.85));color:#fff;
+ border-color:rgba(255,255,255,.55)}
+body.perf .btn,body.perf .chip,body.perf .fchip,body.perf .rail-btn,
+body.perf .seg button,body.perf .mode-seg button{
+ background:var(--surface);box-shadow:none;border-color:var(--border)}
+`;document.head.appendChild(st);
+/* click: rail buttons expand sidebar + navigate, never dead */
+document.querySelectorAll(".rail-btn").forEach(b=>{
+ b.addEventListener("click",()=>{
+  document.body.classList.remove("rail");
+  const k=b.dataset.rail;
+  if(k==="order"||k==="set"){ if(typeof go==="function")go(k); }
+ });});
+const tag=document.querySelector(".brand .tagline");
+if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.4");
 })();
 </script>
 </body></html>
