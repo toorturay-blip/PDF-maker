@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.3.1"
+VERSION = "2.3.2"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,6 +186,11 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
+    {"version": "2.3.2", "date": "2027-01-01", "items": [
+        "QC from real screenshots: Quick PDF label no longer clipped, chip bar stays one row",
+        "Type scale capped for scaled Windows displays, rail icons visible in dark mode",
+        "Empty state icon aligned, sidebar text no longer clipped by the footer",
+    ]},
     {"version": "2.3.1", "date": "2027-01-01", "items": [
         "QC fixes: correct version labels everywhere, dark-mode toggles and inputs readable",
         "Toolbar decluttered, sidebar warning no longer clipped, no duplicate folder toast",
@@ -3845,7 +3850,7 @@ body.perf #appModal,body.perf #appModal .am-card{transition:none}
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.1</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.2</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -7654,6 +7659,75 @@ function qcDom(){
 }
 new MutationObserver(()=>qcDom()).observe(document.body,{childList:true,subtree:true});
 qcDom();
+})();
+</script>
+
+<script>
+/* v2.3.2 QC from owner real screenshots (1920 dark, scaled display) */
+(function(){const st=document.createElement("style");st.id="v232Qc";st.textContent=`
+/* type: slider default 16 + Windows scaling made everything oversized.
+   Keep 4 sizes, cap them; slider still works within the cap. */
+:root{--t-caption:12px;--t-body:clamp(13px,calc(var(--fs,16px) - 1px),15px);
+ --t-title:calc(var(--t-body) + 2px);--t-display:32px}
+.large-title h2{font-size:28px;letter-spacing:-.03em}
+/* sidebar: wider panel, nothing clipped at right edge */
+#shell{grid-template-columns:320px minmax(0,1fr)}
+#sidePanel{padding:16px;overflow-x:hidden}
+#sideScroll{overflow-x:hidden;min-height:0}
+.brand h1{font-size:var(--t-title)}
+.tagline{font-size:var(--t-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#quickPdf{box-sizing:border-box;width:100%;max-width:100%;white-space:nowrap;
+ overflow:hidden;text-overflow:ellipsis;padding:16px 8px;font-size:var(--t-body);
+ letter-spacing:-.02em}
+#sideFoot{flex:none}
+.side-note,.side-desc{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;
+ overflow:hidden;line-height:1.5}
+#roPdfs .side-label{line-height:1.5;overflow-wrap:anywhere}
+/* chip bar: ONE row, scrolls sideways, Perf never wraps alone */
+#v18Bar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+ padding:8px 16px}
+#v18Bar::-webkit-scrollbar{display:none}
+#v18Bar .fchip,#v18Bar .btn,#v18Bar .sep{flex:none}
+/* toolbar: two tidy rows max, groups scroll instead of stacking */
+#roBar{flex-wrap:wrap;row-gap:8px}
+#roBar .grp{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-height:40px}
+#roBar .grp::-webkit-scrollbar{display:none}
+#roBar .btn,#roBar input,#roBar select{flex:none}
+#crumb{flex:1 1 160px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* rail-only state: icons visible, not an empty dark strip */
+body.rail #shell{grid-template-columns:64px minmax(0,1fr)}
+#rail{width:56px;align-items:center}
+.rail-btn{color:var(--sub)}
+body.dark .rail-btn{color:#c3cad8}
+body.dark .rail-btn:hover{color:#fff;background:#232c40}
+.rail-btn.on{color:var(--pri)}
+/* empty state: icon above heading, no overlap */
+.empty-art .big{display:grid;place-items:center;height:48px;margin:0 auto 16px}
+.empty-art h3{margin:0 0 8px;line-height:1.3}
+.empty-art p{margin:0;line-height:1.5;color:var(--sub)}
+/* settings: readable cards at scaled display */
+.card{padding:24px}
+.card textarea,.card input{font-size:var(--t-body);line-height:1.55}
+.set-grid{gap:16px}
+/* footer controls aligned, labels not clipped */
+#uiRow .btn{height:40px}
+.appearRow label{display:flex;align-items:center;gap:8px;min-width:0}
+.appearRow input[type=range]{flex:1;min-width:0}
+@media (max-width:1280px){#shell{grid-template-columns:288px minmax(0,1fr)}}
+@media (max-width:820px){#shell{grid-template-columns:56px minmax(0,1fr)}}
+
+.rail-btn{opacity:1!important;background:rgba(148,163,184,.12)}
+.rail-btn svg{stroke:#dbe4f5!important;opacity:1!important;width:22px;height:22px}
+body:not(.dark) .rail-btn svg{stroke:#334155!important}
+.rail-btn.on svg{stroke:#60a5fa!important}
+#rail{z-index:5}
+/* settings lower half */
+.card textarea{padding:16px;scroll-padding-top:16px}
+.about-grid,.share-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.set-foot{align-items:center;justify-content:space-between}
+`;document.head.appendChild(st);
+const tag=document.querySelector(".brand .tagline");
+if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.2");
 })();
 </script>
 </body></html>
