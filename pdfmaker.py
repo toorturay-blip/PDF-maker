@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.3.4"
+VERSION = "2.3.5"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,7 +186,7 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
-    {"version": "2.3.4", "date": "2027-01-01", "items": [
+    {"version": "2.3.5", "date": "2027-01-01", "items": [
         "QC from real screenshots: Quick PDF label no longer clipped, chip bar stays one row",
         "Type scale capped for scaled Windows displays, rail icons visible in dark mode",
         "Empty state icon aligned, sidebar text no longer clipped by the footer",
@@ -3850,7 +3850,7 @@ body.perf #appModal,body.perf #appModal .am-card{transition:none}
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.4</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.5</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -7732,7 +7732,7 @@ body.rail #sidebar{padding-left:56px!important}
 #crumb b{color:var(--text)!important}
 `;document.head.appendChild(st);
 const tag=document.querySelector(".brand .tagline");
-if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.4");
+if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.5");
 })();
 </script>
 
@@ -7781,7 +7781,44 @@ document.querySelectorAll(".rail-btn").forEach(b=>{
   if(k==="order"||k==="set"){ if(typeof go==="function")go(k); }
  });});
 const tag=document.querySelector(".brand .tagline");
-if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.4");
+if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.5");
+})();
+</script>
+
+<script>
+/* v2.3.5 warm frosted glass (owner reference): peach/pink ambient,
+   24px panels, pill rows + chevrons, count badges, black pill CTA */
+(function(){const st=document.createElement("style");st.id="v235";st.textContent=`
+body{background:
+ radial-gradient(640px 380px at 8% -80px,rgba(251,146,60,.22),transparent 70%),
+ radial-gradient(560px 340px at 96% 0,rgba(244,114,182,.18),transparent 70%),
+ radial-gradient(520px 320px at 50% 110%,rgba(251,191,36,.12),transparent 70%),var(--bg)}
+body.dark{background:
+ radial-gradient(680px 400px at 8% -90px,rgba(249,115,22,.26),transparent 70%),
+ radial-gradient(600px 360px at 98% -40px,rgba(236,72,153,.20),transparent 70%),
+ radial-gradient(540px 340px at 45% 112%,rgba(245,158,11,.14),transparent 70%),var(--bg)}
+.card,.tm-card,.cmd-card,#appModal .am-card,.empty-art{
+ border-radius:24px;
+ background:linear-gradient(145deg,rgba(255,255,255,.14),rgba(251,207,232,.08) 45%,rgba(254,215,170,.10));
+ border:1px solid rgba(255,255,255,.35);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 24px 48px -24px rgba(190,90,40,.35)}
+body:not(.dark) .card,body:not(.dark) .empty-art{
+ background:linear-gradient(145deg,rgba(255,255,255,.88),rgba(255,237,213,.75) 55%,rgba(252,231,243,.8));
+ border-color:rgba(255,255,255,.95);color:#1c1917}
+#sidePanel .seg,#roPdfs .pdf-item{border-radius:999px}
+.pdf-item{position:relative;padding-right:32px!important}
+.pdf-item::after{content:"\203A";position:absolute;right:16px;top:50%;
+ transform:translateY(-50%);color:var(--faint);font-size:18px;line-height:1}
+.pdf-item .meta{background:rgba(148,163,184,.25);border-radius:999px;
+ padding:2px 8px;font-variant-numeric:tabular-nums}
+#sidePrimary,#roSave{background:#111827!important;color:#fff!important;
+ border-radius:999px;border-color:rgba(255,255,255,.4)}
+body:not(.dark) #sidePrimary,body:not(.dark) #roSave{background:#111827!important}
+#quickPdf{border-radius:999px}
+body.perf .card,body.perf .empty-art{background:var(--card);box-shadow:none}
+`;document.head.appendChild(st);
+const tag=document.querySelector(".brand .tagline");
+if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.5");
 })();
 </script>
 </body></html>
