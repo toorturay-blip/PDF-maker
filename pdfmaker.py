@@ -177,7 +177,7 @@ def _default_base_root():
 # To release a new version: bump VERSION here AND the VERSION file in the
 # repo root to the same number, then push. Installed EXEs check that file
 # on startup and update themselves — users never download a file manually.
-VERSION = "2.3.2"
+VERSION = "2.3.3"
 APP_VERSION = VERSION
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/toorturay-blip/PDF-maker/main/VERSION"
 UPDATE_EXE_URL = "https://github.com/toorturay-blip/PDF-maker/releases/download/v1.0.0/PDFMaker.exe"
@@ -186,7 +186,7 @@ UPDATE_RETRY_DEFER_SECS = 20 * 60  # see _update_worker: build-race guard
 # Shown in the About / "What's new" popup (first launch after an update,
 # and any time from Settings). Newest first; keep entries short.
 CHANGELOG = [
-    {"version": "2.3.2", "date": "2027-01-01", "items": [
+    {"version": "2.3.3", "date": "2027-01-01", "items": [
         "QC from real screenshots: Quick PDF label no longer clipped, chip bar stays one row",
         "Type scale capped for scaled Windows displays, rail icons visible in dark mode",
         "Empty state icon aligned, sidebar text no longer clipped by the footer",
@@ -3850,7 +3850,7 @@ body.perf #appModal,body.perf #appModal .am-card{transition:none}
   </div>
   <div id="sidePanel">
   <div id="sideSearch" title="Search commands"><span>⌕</span><input id="sideSearchInput" placeholder="Search" readonly><kbd>⌘K</kbd></div>
-  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.2</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
+  <div class="brand"><img class="app-icon" alt=""><div><h1>PDF Maker</h1><div class="tagline">Reorder → Save PDF · v2.3.3</div></div><button class="btn small" id="sideToggle" title="Show / hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></div>
   <nav class="seg" id="tabs"><span id="tabPill"></span>
     <button data-k="order"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5"/></svg>Reorder</button>
     <button data-k="set"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
@@ -7725,9 +7725,14 @@ body:not(.dark) .rail-btn svg{stroke:#334155!important}
 .card textarea{padding:16px;scroll-padding-top:16px}
 .about-grid,.share-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .set-foot{align-items:center;justify-content:space-between}
+
+body.rail #sidePanel{display:none!important}
+body.rail #sidebar{padding-left:56px!important}
+#crumb{color:var(--sub)!important;opacity:1!important}
+#crumb b{color:var(--text)!important}
 `;document.head.appendChild(st);
 const tag=document.querySelector(".brand .tagline");
-if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.2");
+if(tag)tag.textContent=tag.textContent.replace(/v[\d.]+/,"v2.3.3");
 })();
 </script>
 </body></html>
